@@ -191,10 +191,26 @@ export function getDb(): DatabaseSync {
   if (!globalThis.__siteopsDb) {
     const dir = path.dirname(DB_PATH);
     if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } else {
+      try {
+        fs.chmodSync(dir, 0o700);
+      } catch {
+        // ignore if unsupported FS
+      }
     }
     const db = new DatabaseSync(DB_PATH);
     initSchema(db);
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const target = DB_PATH + suffix;
+      if (fs.existsSync(target)) {
+        try {
+          fs.chmodSync(target, 0o600);
+        } catch {
+          // ignore if unsupported FS
+        }
+      }
+    }
     globalThis.__siteopsDb = db;
   }
   return globalThis.__siteopsDb;

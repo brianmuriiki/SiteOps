@@ -5,7 +5,7 @@ import { clearAllData, seedDemoData } from "@/lib/seed";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth(request);
   if (auth.error) return auth.error;
 
   let body: { action?: string } = {};

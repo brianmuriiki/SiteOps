@@ -15,7 +15,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth(request);
   if (auth.error) return auth.error;
 
   let body: unknown;

@@ -6,15 +6,47 @@ import { projectCreateSchema, renewalCreateSchema, settingsUpdateSchema } from "
 
 export const runtime = "nodejs";
 
+const MAX_IMPORT_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_IMPORT_PROJECTS = 500;
+const MAX_IMPORT_RENEWALS = 1000;
+
 export async function POST(request: Request) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth(request);
   if (auth.error) return auth.error;
+
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > MAX_IMPORT_BYTES) {
+    return NextResponse.json(
+      { error: "Backup file exceeds 2 MB limit" },
+      { status: 413 }
+    );
+  }
 
   let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    const rawText = await request.text();
+    if (rawText.length > MAX_IMPORT_BYTES) {
+      return NextResponse.json(
+        { error: "Backup file exceeds 2 MB limit" },
+        { status: 413 }
+      );
+    }
+    body = JSON.parse(rawText) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Invalid JSON backup file" }, { status: 400 });
+  }
+
+  if (Array.isArray(body.projects) && body.projects.length > MAX_IMPORT_PROJECTS) {
+    return NextResponse.json(
+      { error: `Too many projects in backup (max ${MAX_IMPORT_PROJECTS})` },
+      { status: 400 }
+    );
+  }
+  if (Array.isArray(body.renewals) && body.renewals.length > MAX_IMPORT_RENEWALS) {
+    return NextResponse.json(
+      { error: `Too many renewals in backup (max ${MAX_IMPORT_RENEWALS})` },
+      { status: 400 }
+    );
   }
 
   const db = getDb();

@@ -6,10 +6,10 @@ import { getProjectById } from "@/lib/db";
 export const runtime = "nodejs";
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth(request);
   if (auth.error) return auth.error;
 
   const { id: rawId } = await context.params;

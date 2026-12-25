@@ -4,11 +4,15 @@ import {
   SESSION_COOKIE_NAME,
   clearSessionCookie,
   deleteSessionByToken,
+  verifySameOrigin,
 } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   deleteSessionByToken(token);

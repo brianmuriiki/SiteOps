@@ -5,7 +5,7 @@ import { runAllProjectChecks } from "@/lib/checker";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth(request);
   if (auth.error) return auth.error;
 
   let projectIds: number[] | undefined;

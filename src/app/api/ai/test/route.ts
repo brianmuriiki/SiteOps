@@ -6,7 +6,7 @@ import { aiTestSchema } from "@/lib/validation";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth(request);
   if (auth.error) return auth.error;
 
   let body: unknown = {};
@@ -26,18 +26,45 @@ export async function POST(request: Request) {
 
   const saved = getStoredAiConfig();
   const input = parsed.data;
+  const nextProvider = input.provider ?? saved.provider;
+  const nextBaseUrl =
+    input.base_url !== undefined ? input.base_url : saved.base_url;
+  const hasNewKey = Boolean(input.api_key && input.api_key.trim().length > 0);
+
+  // Never send the stored API key to a different provider or base URL
+  const targetChanged =
+    nextProvider !== saved.provider ||
+    (nextBaseUrl ?? null) !== (saved.base_url ?? null);
+
+  if (targetChanged && !hasNewKey) {
+    const isLocalCustom =
+      nextProvider === "custom" &&
+      Boolean(
+        nextBaseUrl &&
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(nextBaseUrl)
+      );
+    if (!isLocalCustom) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Enter an API key when testing a different provider or base URL.",
+        },
+        { status: 400 }
+      );
+    }
+  }
+
   const candidateConfig = {
     ...saved,
-    provider: input.provider ?? saved.provider,
+    provider: nextProvider,
     model: input.model ?? saved.model,
-    base_url:
-      input.base_url !== undefined
-        ? input.base_url?.trim() || null
-        : saved.base_url,
-    api_key:
-      input.api_key && input.api_key.trim().length > 0
-        ? input.api_key.trim()
-        : saved.api_key,
+    base_url: nextBaseUrl,
+    api_key: hasNewKey
+      ? input.api_key!.trim()
+      : targetChanged
+      ? null
+      : saved.api_key,
   };
 
   try {

@@ -17,6 +17,16 @@ export function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
+export function hashPasswordAsync(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString("hex");
+    crypto.scrypt(password, salt, 64, (err, derived) => {
+      if (err) return reject(err);
+      resolve(`${salt}:${derived.toString("hex")}`);
+    });
+  });
+}
+
 export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(":");
   if (parts.length !== 2) return false;
@@ -30,6 +40,52 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function verifyPasswordAsync(
+  password: string,
+  storedHash: string
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const parts = storedHash.split(":");
+    if (parts.length !== 2) return resolve(false);
+    const [salt, keyHex] = parts;
+    if (!salt || !keyHex) return resolve(false);
+    let stored: Buffer;
+    try {
+      stored = Buffer.from(keyHex, "hex");
+    } catch {
+      return resolve(false);
+    }
+    crypto.scrypt(password, salt, 64, (err, derived) => {
+      if (err || derived.length !== stored.length) return resolve(false);
+      resolve(crypto.timingSafeEqual(derived, stored));
+    });
+  });
+}
+
+export function verifySameOrigin(request: Request): NextResponse | null {
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    return null;
+  }
+  const origin = request.headers.get("origin");
+  if (!origin) return null; // Non-browser clients (curl/API scripts) omit Origin
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host.toLowerCase();
+  } catch {
+    return NextResponse.json({ error: "Invalid Origin header" }, { status: 403 });
+  }
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = (forwardedHost || request.headers.get("host") || "").toLowerCase();
+  if (!host || originHost !== host) {
+    return NextResponse.json(
+      { error: "Cross-origin request rejected" },
+      { status: 403 }
+    );
+  }
+  return null;
 }
 
 function hashSessionToken(token: string): string {
@@ -104,9 +160,15 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   return getUserBySessionToken(token);
 }
 
-export async function requireApiAuth(): Promise<
+export async function requireApiAuth(
+  request?: Request
+): Promise<
   { user: AuthUser; error: null } | { user: null; error: NextResponse }
 > {
+  if (request) {
+    const csrfError = verifySameOrigin(request);
+    if (csrfError) return { user: null, error: csrfError };
+  }
   const user = await getCurrentUser();
   if (!user) {
     return {

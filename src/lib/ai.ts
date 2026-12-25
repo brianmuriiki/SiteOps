@@ -359,11 +359,14 @@ export async function callAiProvider(options: {
       const base = (
         config.base_url || AI_PROVIDER_PRESETS.gemini.defaultBaseUrl
       ).replace(/\/+$/, "");
-      const url = `${base}/models/${encodeURIComponent(config.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const url = `${base}/models/${encodeURIComponent(config.model)}:generateContent`;
       const res = await fetch(url, {
         method: "POST",
         signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemText }] },
           contents: messages.map((m) => ({

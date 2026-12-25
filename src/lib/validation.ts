@@ -173,6 +173,22 @@ export const aiChatSchema = z.object({
 export const aiTestSchema = z.object({
   provider: z.enum(["openai", "anthropic", "gemini", "custom"]).optional(),
   model: z.string().trim().min(1).max(120).optional(),
-  base_url: z.string().trim().max(300).optional().nullable(),
+  base_url: z
+    .string()
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim() ? v.trim().replace(/\/+$/, "") : null))
+    .refine(
+      (val) => {
+        if (!val) return true;
+        try {
+          const u = new URL(val);
+          return u.protocol === "http:" || u.protocol === "https:";
+        } catch {
+          return false;
+        }
+      },
+      { message: "Base URL must start with http:// or https://" }
+    ),
   api_key: z.string().max(400).optional(),
 });

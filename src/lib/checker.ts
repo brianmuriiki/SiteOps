@@ -6,6 +6,27 @@ interface SslInfo {
   issuer: string | null;
   validTo: string | null;
   daysLeft: number | null;
+  trusted: boolean | null;
+}
+
+const BLOCKED_METADATA_HOSTS = new Set([
+  "169.254.169.254",
+  "169.254.170.2",
+  "metadata.google.internal",
+  "metadata.goog",
+  "fd00:ec2::254",
+]);
+
+function assertSafeTargetUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http:// and https:// URLs can be checked");
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (BLOCKED_METADATA_HOSTS.has(host) || host.startsWith("169.254.")) {
+    throw new Error("Blocked cloud metadata or link-local address");
+  }
+  return parsed;
 }
 
 export interface CheckResult {
@@ -23,12 +44,12 @@ export interface CheckResult {
 async function inspectSslCertificate(targetUrl: string, timeoutMs = 5000): Promise<SslInfo> {
   let parsed: URL;
   try {
-    parsed = new URL(targetUrl);
+    parsed = assertSafeTargetUrl(targetUrl);
   } catch {
-    return { issuer: null, validTo: null, daysLeft: null };
+    return { issuer: null, validTo: null, daysLeft: null, trusted: null };
   }
   if (parsed.protocol !== "https:") {
-    return { issuer: null, validTo: null, daysLeft: null };
+    return { issuer: null, validTo: null, daysLeft: null, trusted: null };
   }
 
   const host = parsed.hostname;
@@ -51,14 +72,15 @@ async function inspectSslCertificate(targetUrl: string, timeoutMs = 5000): Promi
       },
       () => {
         try {
+          const trusted = socket.authorized;
           const cert = socket.getPeerCertificate();
           socket.end();
           if (!cert || !cert.valid_to) {
-            return finish({ issuer: null, validTo: null, daysLeft: null });
+            return finish({ issuer: null, validTo: null, daysLeft: null, trusted });
           }
           const validToDate = new Date(cert.valid_to);
           if (Number.isNaN(validToDate.getTime())) {
-            return finish({ issuer: null, validTo: null, daysLeft: null });
+            return finish({ issuer: null, validTo: null, daysLeft: null, trusted });
           }
           const daysLeft = Math.floor(
             (validToDate.getTime() - Date.now()) / 86_400_000
@@ -70,22 +92,23 @@ async function inspectSslCertificate(targetUrl: string, timeoutMs = 5000): Promi
             issuer: Array.isArray(issuer) ? issuer[0] : issuer ?? null,
             validTo: validToDate.toISOString(),
             daysLeft,
+            trusted,
           });
         } catch {
           socket.destroy();
-          finish({ issuer: null, validTo: null, daysLeft: null });
+          finish({ issuer: null, validTo: null, daysLeft: null, trusted: null });
         }
       }
     );
 
     socket.setTimeout(timeoutMs, () => {
       socket.destroy();
-      finish({ issuer: null, validTo: null, daysLeft: null });
+      finish({ issuer: null, validTo: null, daysLeft: null, trusted: null });
     });
 
     socket.on("error", () => {
       socket.destroy();
-      finish({ issuer: null, validTo: null, daysLeft: null });
+      finish({ issuer: null, validTo: null, daysLeft: null, trusted: null });
     });
   });
 }
@@ -95,7 +118,8 @@ function classifyHttpResult(
   latencyMs: number,
   expectedStatus: number | null,
   degradedLatencyMs: number,
-  sslDaysLeft: number | null
+  sslDaysLeft: number | null,
+  sslTrusted: boolean | null
 ): { status: Exclude<HealthStatus, "unknown">; error: string | null } {
   if (expectedStatus !== null) {
     if (httpStatus !== expectedStatus) {
@@ -112,6 +136,10 @@ function classifyHttpResult(
 
   if (sslDaysLeft !== null && sslDaysLeft < 0) {
     return { status: "down", error: `SSL certificate expired ${Math.abs(sslDaysLeft)}d ago` };
+  }
+
+  if (sslTrusted === false) {
+    return { status: "degraded", error: "Untrusted or self-signed SSL certificate" };
   }
 
   if (latencyMs >= degradedLatencyMs) {
@@ -138,10 +166,7 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
     throw new Error("Project has no primary or health check URL");
   }
 
-  const parsed = new URL(targetUrl);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Only http:// and https:// URLs can be checked");
-  }
+  const parsed = assertSafeTargetUrl(targetUrl);
 
   const settings = getSettings();
   const timeoutMs = settings.default_timeout_ms;
@@ -155,23 +180,43 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const start = performance.now();
     try {
-      const res = await fetch(targetUrl, {
-        method,
-        redirect: "follow",
-        cache: "no-store",
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "SiteOps-Monitor/1.0",
-        },
-      });
+      let currentUrl = targetUrl;
+      let res: Response | null = null;
+      for (let hop = 0; hop <= 5; hop++) {
+        assertSafeTargetUrl(currentUrl);
+        res = await fetch(currentUrl, {
+          method,
+          redirect: "manual",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "SiteOps-Monitor/1.0",
+          },
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get("location");
+          try {
+            await res.body?.cancel();
+          } catch {
+            // ignore
+          }
+          if (!location) break;
+          currentUrl = new URL(location, currentUrl).toString();
+          assertSafeTargetUrl(currentUrl);
+          if (hop === 5) {
+            throw new Error("Too many redirects");
+          }
+          continue;
+        }
+        break;
+      }
       const elapsed = Math.round(performance.now() - start);
-      // Cancel body immediately to avoid wasting bandwidth
       try {
-        await res.body?.cancel();
+        await res?.body?.cancel();
       } catch {
         // ignore
       }
-      return { status: res.status, latency: elapsed };
+      return { status: res?.status ?? 0, latency: elapsed };
     } finally {
       clearTimeout(timer);
     }
@@ -197,7 +242,7 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
   const sslInfo =
     parsed.protocol === "https:"
       ? await inspectSslCertificate(targetUrl, Math.min(timeoutMs, 5000))
-      : { issuer: null, validTo: null, daysLeft: null };
+      : { issuer: null, validTo: null, daysLeft: null, trusted: null };
 
   let status: Exclude<HealthStatus, "unknown"> = "down";
   let errorMessage: string | null = fetchError;
@@ -208,7 +253,8 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
       latencyMs,
       project.expected_status,
       settings.degraded_latency_ms,
-      sslInfo.daysLeft
+      sslInfo.daysLeft,
+      sslInfo.trusted
     );
     status = classified.status;
     errorMessage = classified.error;
