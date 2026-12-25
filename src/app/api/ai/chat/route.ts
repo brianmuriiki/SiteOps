@@ -5,7 +5,7 @@ import {
   getAiConversationMessages,
   getStoredAiConfig,
 } from "@/lib/ai";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 import { aiChatSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -29,15 +29,15 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getDb();
-  const config = getStoredAiConfig();
+  const config = await getStoredAiConfig();
   const now = new Date().toISOString();
 
   let conversationId = parsed.data.conversation_id ?? null;
   if (conversationId) {
-    const exists = db
-      .prepare("SELECT id FROM ai_conversations WHERE id = ?")
-      .get(conversationId);
+    const exists = await dbGet(
+      "SELECT id FROM ai_conversations WHERE id = ?",
+      [conversationId]
+    );
     if (!exists) {
       return NextResponse.json(
         { error: "Conversation not found" },
@@ -46,22 +46,21 @@ export async function POST(request: Request) {
     }
   } else {
     const title = parsed.data.message.replace(/\s+/g, " ").trim().slice(0, 64);
-    const created = db
-      .prepare(
-        "INSERT INTO ai_conversations (title, created_at, updated_at) VALUES (?, ?, ?)"
-      )
-      .run(title || "New Chat", now, now);
-    conversationId = Number(created.lastInsertRowid);
+    const created = await dbRun(
+      "INSERT INTO ai_conversations (title, created_at, updated_at) VALUES (?, ?, ?)",
+      [title || "New Chat", now, now]
+    );
+    conversationId = created.lastInsertRowid;
   }
 
-  // Gather prior turns before calling provider
-  const priorMessages = getAiConversationMessages(conversationId).slice(-16);
+  const priorMessages = (await getAiConversationMessages(conversationId)).slice(
+    -16
+  );
   const outgoing = [
     ...priorMessages.map((m) => ({ role: m.role, content: m.content })),
     { role: "user" as const, content: parsed.data.message },
   ];
 
-  // Call AI provider first so failed requests don't leave broken dangling user turns
   let aiResult: { text: string; model: string; latencyMs: number };
   try {
     aiResult = await callAiProvider({
@@ -79,35 +78,26 @@ export async function POST(request: Request) {
     );
   }
 
-  const insertMsg = db.prepare(
-    "INSERT INTO ai_messages (conversation_id, role, content, model, created_at) VALUES (?, ?, ?, ?, ?)"
-  );
-  const userInsert = insertMsg.run(
-    conversationId,
-    "user",
-    parsed.data.message,
-    null,
-    now
+  const userInsert = await dbRun(
+    "INSERT INTO ai_messages (conversation_id, role, content, model, created_at) VALUES (?, ?, ?, ?, ?)",
+    [conversationId, "user", parsed.data.message, null, now]
   );
   const assistantNow = new Date().toISOString();
-  const assistantInsert = insertMsg.run(
-    conversationId,
-    "assistant",
-    aiResult.text,
-    aiResult.model,
-    assistantNow
+  const assistantInsert = await dbRun(
+    "INSERT INTO ai_messages (conversation_id, role, content, model, created_at) VALUES (?, ?, ?, ?, ?)",
+    [conversationId, "assistant", aiResult.text, aiResult.model, assistantNow]
   );
 
-  db.prepare("UPDATE ai_conversations SET updated_at = ? WHERE id = ?").run(
+  await dbRun("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", [
     assistantNow,
-    conversationId
-  );
+    conversationId,
+  ]);
 
   return NextResponse.json({
     conversation_id: conversationId,
     latencyMs: aiResult.latencyMs,
     user_message: {
-      id: Number(userInsert.lastInsertRowid),
+      id: userInsert.lastInsertRowid,
       conversation_id: conversationId,
       role: "user",
       content: parsed.data.message,
@@ -115,7 +105,7 @@ export async function POST(request: Request) {
       created_at: now,
     },
     assistant_message: {
-      id: Number(assistantInsert.lastInsertRowid),
+      id: assistantInsert.lastInsertRowid,
       conversation_id: conversationId,
       role: "assistant",
       content: aiResult.text,

@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const format = url.searchParams.get("format") || "json";
 
   if (format === "csv") {
-    const renewals = listRenewals();
+    const renewals = await listRenewals();
     const header = [
       "Title",
       "Project",
@@ -58,12 +58,17 @@ export async function GET(request: Request) {
     });
   }
 
+  const [settings, projects, renewals] = await Promise.all([
+    getSettings(),
+    listProjectsWithMeta(),
+    listRenewals(),
+  ]);
   const payload = {
     version: 1,
     exportedAt: new Date().toISOString(),
-    settings: getSettings(),
-    projects: listProjectsWithMeta(),
-    renewals: listRenewals(),
+    settings,
+    projects,
+    renewals,
   };
 
   return new NextResponse(JSON.stringify(payload, null, 2), {

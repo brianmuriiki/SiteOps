@@ -10,7 +10,7 @@ export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
-  return NextResponse.json({ config: getPublicAiConfig() });
+  return NextResponse.json({ config: await getPublicAiConfig() });
 }
 
 export async function PUT(request: Request) {
@@ -32,6 +32,6 @@ export async function PUT(request: Request) {
     );
   }
 
-  const config = saveAiConfig(parsed.data);
+  const config = await saveAiConfig(parsed.data);
   return NextResponse.json({ config });
 }

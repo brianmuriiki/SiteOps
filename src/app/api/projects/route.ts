@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import {
+  dbRun,
   ensureUniqueSlug,
-  getDb,
   getProjectById,
   listProjectsWithMeta,
 } from "@/lib/db";
@@ -16,9 +16,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
-  syncScheduler();
+  void syncScheduler();
 
-  const projects = listProjectsWithMeta();
+  const projects = await listProjectsWithMeta();
   return NextResponse.json({ projects });
 }
 
@@ -42,21 +42,18 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
-  const db = getDb();
-  const slug = ensureUniqueSlug(slugify(data.name));
+  const slug = await ensureUniqueSlug(slugify(data.name));
   const now = new Date().toISOString();
 
-  const result = db
-    .prepare(
-      `INSERT INTO projects (
-        name, slug, type, environment, status_manual,
-        primary_url, health_url, repo_url, docs_url, admin_url,
-        tags, provider, tech_stack, description, notes,
-        is_pinned, check_enabled, expected_status,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+  const result = await dbRun(
+    `INSERT INTO projects (
+      name, slug, type, environment, status_manual,
+      primary_url, health_url, repo_url, docs_url, admin_url,
+      tags, provider, tech_stack, description, notes,
+      is_pinned, check_enabled, expected_status,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
       data.name,
       slug,
       data.type,
@@ -76,20 +73,22 @@ export async function POST(request: Request) {
       data.check_enabled ? 1 : 0,
       data.expected_status ?? null,
       now,
-      now
-    );
+      now,
+    ]
+  );
 
-  const projectId = Number(result.lastInsertRowid);
+  const projectId = result.lastInsertRowid;
 
   if (data.links && data.links.length > 0) {
-    const insertLink = db.prepare(
-      "INSERT INTO project_links (project_id, label, url, category, sort_order) VALUES (?, ?, ?, ?, ?)"
-    );
-    data.links.forEach((link, idx) => {
-      insertLink.run(projectId, link.label, link.url, link.category, link.sort_order ?? idx);
-    });
+    for (let idx = 0; idx < data.links.length; idx++) {
+      const link = data.links[idx];
+      await dbRun(
+        "INSERT INTO project_links (project_id, label, url, category, sort_order) VALUES (?, ?, ?, ?, ?)",
+        [projectId, link.label, link.url, link.category, link.sort_order ?? idx]
+      );
+    }
   }
 
-  const created = getProjectById(projectId);
+  const created = await getProjectById(projectId);
   return NextResponse.json({ project: created }, { status: 201 });
 }

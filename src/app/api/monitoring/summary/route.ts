@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import {
-  getDb,
+  dbAll,
   getSettings,
   listProjectsWithMeta,
   listRenewals,
@@ -16,10 +16,19 @@ export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
-  const settings = getSettings();
-  const projects = listProjectsWithMeta();
-  const renewals = listRenewals();
-  const db = getDb();
+  const [settings, projects, renewals, incidentRows] = await Promise.all([
+    getSettings(),
+    listProjectsWithMeta(),
+    listRenewals(),
+    dbAll(
+      `SELECT h.*, p.name as project_name, p.primary_url
+       FROM health_checks h
+       JOIN projects p ON p.id = h.project_id
+       WHERE h.status IN ('down', 'degraded')
+       ORDER BY h.checked_at DESC
+       LIMIT 30`
+    ),
+  ]);
 
   const totalProjects = projects.length;
   const activeProjects = projects.filter((p) => p.status_manual !== "archived");
@@ -61,7 +70,6 @@ export async function GET() {
     return days !== null && days <= settings.renewal_warn_days;
   });
 
-  // Category spend breakdown (monthly normalized)
   const categoryMap = new Map<string, number>();
   const providerMap = new Map<string, number>();
   for (const r of activeRenewals) {
@@ -85,18 +93,6 @@ export async function GET() {
       monthly: Number(monthly.toFixed(2)),
     }))
     .sort((a, b) => b.monthly - a.monthly);
-
-  // Recent incidents (degraded or down checks)
-  const incidentRows = db
-    .prepare(
-      `SELECT h.*, p.name as project_name, p.primary_url
-       FROM health_checks h
-       JOIN projects p ON p.id = h.project_id
-       WHERE h.status IN ('down', 'degraded')
-       ORDER BY h.checked_at DESC
-       LIMIT 30`
-    )
-    .all() as Array<Record<string, unknown>>;
 
   return NextResponse.json({
     kpis: {

@@ -20,7 +20,7 @@ export async function POST(
 
   try {
     const result = await runProjectCheck(id);
-    const project = getProjectById(id);
+    const project = await getProjectById(id);
     return NextResponse.json({ result, project });
   } catch (err) {
     return NextResponse.json(

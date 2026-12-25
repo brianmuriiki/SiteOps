@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
-import { resolveDbPath } from "./paths";
+import { createClient, type Client, type InValue } from "@libsql/client";
+import { isRemoteDatabase, resolveDatabaseConfig, resolveDbPath } from "./paths";
 import {
   DEFAULT_SETTINGS,
   monthlyCostForRenewal,
@@ -14,15 +14,30 @@ import {
 } from "./types";
 
 declare global {
-  var __siteopsDb: DatabaseSync | undefined;
+  var __siteopsClient: Client | undefined;
+  var __siteopsInitPromise: Promise<void> | undefined;
 }
 
-function initSchema(db: DatabaseSync): void {
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
+async function initSchema(client: Client): Promise<void> {
+  if (!isRemoteDatabase()) {
+    try {
+      await client.execute("PRAGMA journal_mode = WAL");
+    } catch {
+      // ignore if unsupported
+    }
+    try {
+      await client.execute("PRAGMA foreign_keys = ON");
+    } catch {
+      // ignore if unsupported
+    }
+    try {
+      await client.execute("PRAGMA busy_timeout = 5000");
+    } catch {
+      // ignore if unsupported
+    }
+  }
 
+  await client.executeMultiple(`
     CREATE TABLE IF NOT EXISTS admin_users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE,
@@ -164,11 +179,10 @@ function initSchema(db: DatabaseSync): void {
   `);
 
   // Seed default admin account if env vars provided and no admin exists yet
-  const adminCountRow = db
-    .prepare("SELECT COUNT(*) as count FROM admin_users")
-    .get() as { count: number };
+  const adminRes = await client.execute("SELECT COUNT(*) as count FROM admin_users");
+  const adminCount = Number((adminRes.rows[0] as unknown as { count?: unknown })?.count ?? 0);
   if (
-    adminCountRow.count === 0 &&
+    adminCount === 0 &&
     process.env.ADMIN_PASSWORD &&
     process.env.ADMIN_PASSWORD.length >= 8
   ) {
@@ -178,17 +192,14 @@ function initSchema(db: DatabaseSync): void {
       .scryptSync(process.env.ADMIN_PASSWORD, salt, 64)
       .toString("hex");
     const now = new Date().toISOString();
-    db.prepare(
-      "INSERT INTO admin_users (username, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)"
-    ).run(username, `${salt}:${derived}`, now, now);
+    await client.execute({
+      sql: "INSERT INTO admin_users (username, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)",
+      args: [username, `${salt}:${derived}`, now, now],
+    });
   }
-}
 
-export function getDb(): DatabaseSync {
-  if (!globalThis.__siteopsDb) {
+  if (!isRemoteDatabase()) {
     const dbPath = resolveDbPath();
-    const db = new DatabaseSync(dbPath);
-    initSchema(db);
     for (const suffix of ["", "-wal", "-shm"]) {
       const target = dbPath + suffix;
       if (fs.existsSync(target)) {
@@ -199,9 +210,58 @@ export function getDb(): DatabaseSync {
         }
       }
     }
-    globalThis.__siteopsDb = db;
   }
-  return globalThis.__siteopsDb;
+}
+
+export async function getDb(): Promise<Client> {
+  if (!globalThis.__siteopsClient) {
+    const cfg = resolveDatabaseConfig();
+    globalThis.__siteopsClient = createClient(cfg);
+  }
+  if (!globalThis.__siteopsInitPromise) {
+    globalThis.__siteopsInitPromise = initSchema(globalThis.__siteopsClient).catch(
+      (err) => {
+        globalThis.__siteopsInitPromise = undefined;
+        throw err;
+      }
+    );
+  }
+  await globalThis.__siteopsInitPromise;
+  return globalThis.__siteopsClient;
+}
+
+export async function dbAll(
+  sql: string,
+  args: InValue[] = []
+): Promise<Array<Record<string, unknown>>> {
+  const client = await getDb();
+  const res = await client.execute({ sql, args });
+  return res.rows as unknown as Array<Record<string, unknown>>;
+}
+
+export async function dbGet(
+  sql: string,
+  args: InValue[] = []
+): Promise<Record<string, unknown> | undefined> {
+  const rows = await dbAll(sql, args);
+  return rows[0];
+}
+
+export async function dbRun(
+  sql: string,
+  args: InValue[] = []
+): Promise<{ lastInsertRowid: number; changes: number }> {
+  const client = await getDb();
+  const res = await client.execute({ sql, args });
+  return {
+    lastInsertRowid: Number(res.lastInsertRowid ?? 0),
+    changes: Number(res.rowsAffected ?? 0),
+  };
+}
+
+export async function dbExec(sql: string): Promise<void> {
+  const client = await getDb();
+  await client.executeMultiple(sql);
 }
 
 function parseTags(raw: unknown): string[] {
@@ -326,13 +386,9 @@ export function mapCheckRow(row: Record<string, unknown>): HealthCheck {
   };
 }
 
-export function getSettings(): AppSettings {
-  const db = getDb();
-  const rows = db.prepare("SELECT key, value FROM settings").all() as Array<{
-    key: string;
-    value: string;
-  }>;
-  const map = new Map(rows.map((r) => [r.key, r.value]));
+export async function getSettings(): Promise<AppSettings> {
+  const rows = await dbAll("SELECT key, value FROM settings");
+  const map = new Map(rows.map((r) => [String(r.key), String(r.value)]));
   const num = (key: string, fallback: number) => {
     const val = map.get(key);
     const parsed = val ? Number(val) : NaN;
@@ -354,8 +410,7 @@ export function getSettings(): AppSettings {
       "renewal_warn_days",
       DEFAULT_SETTINGS.renewal_warn_days
     ),
-    theme_default:
-      map.get("theme_default") === "light" ? "light" : "dark",
+    theme_default: map.get("theme_default") === "light" ? "light" : "dark",
     degraded_latency_ms: num(
       "degraded_latency_ms",
       DEFAULT_SETTINGS.degraded_latency_ms
@@ -363,33 +418,45 @@ export function getSettings(): AppSettings {
   };
 }
 
-export function updateSettings(patch: Partial<AppSettings>): AppSettings {
-  const db = getDb();
-  const stmt = db.prepare(
-    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-  );
+export async function updateSettings(
+  patch: Partial<AppSettings>
+): Promise<AppSettings> {
   for (const [k, v] of Object.entries(patch)) {
     if (v !== undefined) {
-      stmt.run(k, String(v));
+      await dbRun(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [k, String(v)]
+      );
     }
   }
   return getSettings();
 }
 
-export function listProjectsWithMeta(): Project[] {
-  const db = getDb();
-  const projectRows = db
-    .prepare(
-      `SELECT * FROM projects
-       ORDER BY is_pinned DESC,
-         CASE last_status WHEN 'down' THEN 0 WHEN 'degraded' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END ASC,
-         LOWER(name) ASC`
-    )
-    .all() as Array<Record<string, unknown>>;
+export async function listProjectsWithMeta(): Promise<Project[]> {
+  const [projectRows, linksRows, recentCheckRows, renewalRows] =
+    await Promise.all([
+      dbAll(
+        `SELECT * FROM projects
+         ORDER BY is_pinned DESC,
+           CASE last_status WHEN 'down' THEN 0 WHEN 'degraded' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END ASC,
+           LOWER(name) ASC`
+      ),
+      dbAll("SELECT * FROM project_links ORDER BY sort_order ASC, id ASC"),
+      dbAll(
+        `SELECT project_id, checked_at, status, latency_ms, http_status
+         FROM (
+           SELECT project_id, checked_at, status, latency_ms, http_status,
+                  ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY checked_at DESC, id DESC) as rn
+           FROM health_checks
+         )
+         WHERE rn <= 24
+         ORDER BY project_id ASC, checked_at ASC`
+      ),
+      dbAll(
+        "SELECT project_id, cost_amount, billing_cycle, status FROM renewals WHERE project_id IS NOT NULL"
+      ),
+    ]);
 
-  const linksRows = db
-    .prepare("SELECT * FROM project_links ORDER BY sort_order ASC, id ASC")
-    .all() as Array<Record<string, unknown>>;
   const linksByProject = new Map<number, ProjectLink[]>();
   for (const row of linksRows) {
     const link = mapLinkRow(row);
@@ -397,20 +464,6 @@ export function listProjectsWithMeta(): Project[] {
     list.push(link);
     linksByProject.set(link.project_id, list);
   }
-
-  // Last 24 checks per project for compact uptime bars & sparklines
-  const recentCheckRows = db
-    .prepare(
-      `SELECT project_id, checked_at, status, latency_ms, http_status
-       FROM (
-         SELECT project_id, checked_at, status, latency_ms, http_status,
-                ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY checked_at DESC, id DESC) as rn
-         FROM health_checks
-       )
-       WHERE rn <= 24
-       ORDER BY project_id ASC, checked_at ASC`
-    )
-    .all() as Array<Record<string, unknown>>;
 
   const checksByProject = new Map<number, HealthCheckPoint[]>();
   for (const row of recentCheckRows) {
@@ -431,11 +484,6 @@ export function listProjectsWithMeta(): Project[] {
     checksByProject.set(pid, list);
   }
 
-  const renewalRows = db
-    .prepare(
-      "SELECT project_id, cost_amount, billing_cycle, status FROM renewals WHERE project_id IS NOT NULL"
-    )
-    .all() as Array<Record<string, unknown>>;
   const monthlyByProject = new Map<number, number>();
   for (const r of renewalRows) {
     const pid = Number(r.project_id);
@@ -456,51 +504,45 @@ export function listProjectsWithMeta(): Project[] {
   });
 }
 
-export function getProjectById(id: number): Project | null {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM projects WHERE id = ?")
-    .get(id) as Record<string, unknown> | undefined;
+export async function getProjectById(id: number): Promise<Project | null> {
+  const row = await dbGet("SELECT * FROM projects WHERE id = ?", [id]);
   if (!row) return null;
   const project = mapProjectRow(row);
-  const linkRows = db
-    .prepare(
-      "SELECT * FROM project_links WHERE project_id = ? ORDER BY sort_order ASC, id ASC"
-    )
-    .all(id) as Array<Record<string, unknown>>;
+  const linkRows = await dbAll(
+    "SELECT * FROM project_links WHERE project_id = ? ORDER BY sort_order ASC, id ASC",
+    [id]
+  );
   project.links = linkRows.map(mapLinkRow);
   return project;
 }
 
-export function ensureUniqueSlug(baseSlug: string, excludeId?: number): string {
-  const db = getDb();
+export async function ensureUniqueSlug(
+  baseSlug: string,
+  excludeId?: number
+): Promise<string> {
   let candidate = baseSlug;
   let counter = 1;
   while (true) {
     const row = excludeId
-      ? (db
-          .prepare("SELECT id FROM projects WHERE slug = ? AND id != ?")
-          .get(candidate, excludeId) as { id: number } | undefined)
-      : (db
-          .prepare("SELECT id FROM projects WHERE slug = ?")
-          .get(candidate) as { id: number } | undefined);
+      ? await dbGet("SELECT id FROM projects WHERE slug = ? AND id != ?", [
+          candidate,
+          excludeId,
+        ])
+      : await dbGet("SELECT id FROM projects WHERE slug = ?", [candidate]);
     if (!row) return candidate;
     counter += 1;
     candidate = `${baseSlug}-${counter}`;
   }
 }
 
-export function listRenewals(): Renewal[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT r.*, p.name as project_name
-       FROM renewals r
-       LEFT JOIN projects p ON p.id = r.project_id
-       ORDER BY
-         CASE r.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END ASC,
-         r.next_renewal_date ASC`
-    )
-    .all() as Array<Record<string, unknown>>;
+export async function listRenewals(): Promise<Renewal[]> {
+  const rows = await dbAll(
+    `SELECT r.*, p.name as project_name
+     FROM renewals r
+     LEFT JOIN projects p ON p.id = r.project_id
+     ORDER BY
+       CASE r.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END ASC,
+       r.next_renewal_date ASC`
+  );
   return rows.map(mapRenewalRow);
 }

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import {
+  dbAll,
+  dbRun,
   ensureUniqueSlug,
-  getDb,
   getProjectById,
   mapCheckRow,
   mapRenewalRow,
@@ -31,7 +32,7 @@ export async function GET(
     return NextResponse.json({ error: "Invalid project ID" }, { status: 400 });
   }
 
-  const project = getProjectById(id);
+  const project = await getProjectById(id);
   if (!project) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
@@ -41,25 +42,23 @@ export async function GET(
   const hours = range === "24h" ? 24 : range === "30d" ? 24 * 30 : 24 * 7;
   const sinceIso = new Date(Date.now() - hours * 3_600_000).toISOString();
 
-  const db = getDb();
-  const checkRows = db
-    .prepare(
+  const [checkRows, renewalRows] = await Promise.all([
+    dbAll(
       `SELECT * FROM health_checks
        WHERE project_id = ? AND checked_at >= ?
        ORDER BY checked_at DESC
-       LIMIT 200`
-    )
-    .all(id, sinceIso) as Array<Record<string, unknown>>;
-
-  const renewalRows = db
-    .prepare(
+       LIMIT 200`,
+      [id, sinceIso]
+    ),
+    dbAll(
       `SELECT r.*, p.name as project_name
        FROM renewals r
        LEFT JOIN projects p ON p.id = r.project_id
        WHERE r.project_id = ?
-       ORDER BY r.next_renewal_date ASC`
-    )
-    .all(id) as Array<Record<string, unknown>>;
+       ORDER BY r.next_renewal_date ASC`,
+      [id]
+    ),
+  ]);
 
   return NextResponse.json({
     project,
@@ -81,7 +80,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid project ID" }, { status: 400 });
   }
 
-  const existing = getProjectById(id);
+  const existing = await getProjectById(id);
   if (!existing) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
@@ -102,7 +101,6 @@ export async function PATCH(
   }
 
   const d = parsed.data;
-  const db = getDb();
   const updates: string[] = [];
   const params: Array<string | number | null> = [];
 
@@ -113,7 +111,7 @@ export async function PATCH(
 
   if (d.name !== undefined) {
     push("name", d.name);
-    push("slug", ensureUniqueSlug(slugify(d.name), id));
+    push("slug", await ensureUniqueSlug(slugify(d.name), id));
   }
   if (d.type !== undefined) push("type", d.type);
   if (d.environment !== undefined) push("environment", d.environment);
@@ -136,22 +134,24 @@ export async function PATCH(
 
   if (updates.length > 0) {
     params.push(id);
-    db.prepare(`UPDATE projects SET ${updates.join(", ")} WHERE id = ?`).run(
-      ...params
+    await dbRun(
+      `UPDATE projects SET ${updates.join(", ")} WHERE id = ?`,
+      params
     );
   }
 
   if (d.links !== undefined) {
-    db.prepare("DELETE FROM project_links WHERE project_id = ?").run(id);
-    const insertLink = db.prepare(
-      "INSERT INTO project_links (project_id, label, url, category, sort_order) VALUES (?, ?, ?, ?, ?)"
-    );
-    d.links.forEach((link, idx) => {
-      insertLink.run(id, link.label, link.url, link.category, link.sort_order ?? idx);
-    });
+    await dbRun("DELETE FROM project_links WHERE project_id = ?", [id]);
+    for (let idx = 0; idx < d.links.length; idx++) {
+      const link = d.links[idx];
+      await dbRun(
+        "INSERT INTO project_links (project_id, label, url, category, sort_order) VALUES (?, ?, ?, ?, ?)",
+        [id, link.label, link.url, link.category, link.sort_order ?? idx]
+      );
+    }
   }
 
-  return NextResponse.json({ project: getProjectById(id) });
+  return NextResponse.json({ project: await getProjectById(id) });
 }
 
 export async function DELETE(
@@ -167,8 +167,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid project ID" }, { status: 400 });
   }
 
-  const db = getDb();
-  const res = db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+  const res = await dbRun("DELETE FROM projects WHERE id = ?", [id]);
   if (res.changes === 0) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }

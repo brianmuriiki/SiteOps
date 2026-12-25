@@ -37,6 +37,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  serverExternalPackages: ["@libsql/client"],
   async headers() {
     return [
       {

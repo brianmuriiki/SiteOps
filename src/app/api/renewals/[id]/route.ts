@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
-import { getDb, mapRenewalRow } from "@/lib/db";
+import { dbGet, dbRun, mapRenewalRow } from "@/lib/db";
 import { renewalUpdateSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -38,8 +38,7 @@ export async function PATCH(
     );
   }
 
-  const db = getDb();
-  const exists = db.prepare("SELECT id FROM renewals WHERE id = ?").get(id);
+  const exists = await dbGet("SELECT id FROM renewals WHERE id = ?", [id]);
   if (!exists) {
     return NextResponse.json({ error: "Renewal not found" }, { status: 404 });
   }
@@ -68,20 +67,17 @@ export async function PATCH(
   push("updated_at", new Date().toISOString());
 
   params.push(id);
-  db.prepare(`UPDATE renewals SET ${updates.join(", ")} WHERE id = ?`).run(
-    ...params
+  await dbRun(`UPDATE renewals SET ${updates.join(", ")} WHERE id = ?`, params);
+
+  const row = await dbGet(
+    `SELECT r.*, p.name as project_name
+     FROM renewals r
+     LEFT JOIN projects p ON p.id = r.project_id
+     WHERE r.id = ?`,
+    [id]
   );
 
-  const row = db
-    .prepare(
-      `SELECT r.*, p.name as project_name
-       FROM renewals r
-       LEFT JOIN projects p ON p.id = r.project_id
-       WHERE r.id = ?`
-    )
-    .get(id) as Record<string, unknown>;
-
-  return NextResponse.json({ renewal: mapRenewalRow(row) });
+  return NextResponse.json({ renewal: row ? mapRenewalRow(row) : null });
 }
 
 export async function DELETE(
@@ -97,8 +93,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid renewal ID" }, { status: 400 });
   }
 
-  const db = getDb();
-  const res = db.prepare("DELETE FROM renewals WHERE id = ?").run(id);
+  const res = await dbRun("DELETE FROM renewals WHERE id = ?", [id]);
   if (res.changes === 0) {
     return NextResponse.json({ error: "Renewal not found" }, { status: 404 });
   }

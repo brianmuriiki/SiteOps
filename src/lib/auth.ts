@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { getDb } from "./db";
+import { dbGet, dbRun } from "./db";
 
 export const SESSION_COOKIE_NAME = "siteops_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
@@ -92,63 +92,60 @@ function hashSessionToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-export function hasAdminUser(): boolean {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT COUNT(*) as count FROM admin_users")
-    .get() as { count: number };
-  return row.count > 0;
+export async function hasAdminUser(): Promise<boolean> {
+  const row = await dbGet("SELECT COUNT(*) as count FROM admin_users");
+  return Number(row?.count ?? 0) > 0;
 }
 
-export function createSession(userId: number): { token: string; expiresAt: Date } {
-  const db = getDb();
+export async function createSession(
+  userId: number
+): Promise<{ token: string; expiresAt: Date }> {
   const token = crypto.randomBytes(32).toString("base64url");
   const tokenHash = hashSessionToken(token);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
   // Clean expired sessions opportunistically
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now.toISOString());
+  await dbRun("DELETE FROM sessions WHERE expires_at <= ?", [now.toISOString()]);
 
-  db.prepare(
-    "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)"
-  ).run(tokenHash, userId, expiresAt.toISOString(), now.toISOString());
+  await dbRun(
+    "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+    [tokenHash, userId, expiresAt.toISOString(), now.toISOString()]
+  );
 
   return { token, expiresAt };
 }
 
-export function deleteSessionByToken(token: string | undefined): void {
+export async function deleteSessionByToken(
+  token: string | undefined
+): Promise<void> {
   if (!token) return;
-  const db = getDb();
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(
-    hashSessionToken(token)
-  );
+  await dbRun("DELETE FROM sessions WHERE token_hash = ?", [
+    hashSessionToken(token),
+  ]);
 }
 
-export function deleteAllSessionsForUser(userId: number): void {
-  const db = getDb();
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+export async function deleteAllSessionsForUser(userId: number): Promise<void> {
+  await dbRun("DELETE FROM sessions WHERE user_id = ?", [userId]);
 }
 
-export function getUserBySessionToken(token: string | undefined): AuthUser | null {
+export async function getUserBySessionToken(
+  token: string | undefined
+): Promise<AuthUser | null> {
   if (!token) return null;
-  const db = getDb();
   const nowIso = new Date().toISOString();
-  const row = db
-    .prepare(
-      `SELECT u.id, u.username, s.expires_at
-       FROM sessions s
-       JOIN admin_users u ON u.id = s.user_id
-       WHERE s.token_hash = ?`
-    )
-    .get(hashSessionToken(token)) as
-    | { id: number; username: string; expires_at: string }
-    | undefined;
+  const row = await dbGet(
+    `SELECT u.id, u.username, s.expires_at
+     FROM sessions s
+     JOIN admin_users u ON u.id = s.user_id
+     WHERE s.token_hash = ?`,
+    [hashSessionToken(token)]
+  );
   if (!row) return null;
-  if (row.expires_at <= nowIso) {
-    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(
-      hashSessionToken(token)
-    );
+  if (String(row.expires_at) <= nowIso) {
+    await dbRun("DELETE FROM sessions WHERE token_hash = ?", [
+      hashSessionToken(token),
+    ]);
     return null;
   }
   return { id: Number(row.id), username: String(row.username) };
@@ -157,7 +154,7 @@ export function getUserBySessionToken(token: string | undefined): AuthUser | nul
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return getUserBySessionToken(token);
+  return await getUserBySessionToken(token);
 }
 
 export async function requireApiAuth(

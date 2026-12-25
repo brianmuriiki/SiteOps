@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const saved = getStoredAiConfig();
+  const saved = await getStoredAiConfig();
   const input = parsed.data;
   const nextProvider = input.provider ?? saved.provider;
   const nextBaseUrl =

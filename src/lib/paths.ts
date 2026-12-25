@@ -32,6 +32,26 @@ export function isServerlessEnvironment(): boolean {
   );
 }
 
+export function getRemoteDatabaseUrl(): string | null {
+  const url =
+    process.env.TURSO_DATABASE_URL?.trim() ||
+    process.env.LIBSQL_URL?.trim() ||
+    "";
+  return url || null;
+}
+
+export function getRemoteDatabaseToken(): string | undefined {
+  const token =
+    process.env.TURSO_AUTH_TOKEN?.trim() ||
+    process.env.LIBSQL_AUTH_TOKEN?.trim() ||
+    "";
+  return token || undefined;
+}
+
+export function isRemoteDatabase(): boolean {
+  return Boolean(getRemoteDatabaseUrl());
+}
+
 export function resolveDbPath(): string {
   if (cachedDbPath) return cachedDbPath;
 
@@ -67,11 +87,24 @@ export function resolveDbPath(): string {
   return cachedDbPath;
 }
 
+export function resolveDatabaseConfig(): { url: string; authToken?: string } {
+  const remoteUrl = getRemoteDatabaseUrl();
+  if (remoteUrl) {
+    return {
+      url: remoteUrl,
+      authToken: getRemoteDatabaseToken(),
+    };
+  }
+  const filePath = resolveDbPath();
+  return { url: `file:${filePath}` };
+}
+
 export function resolveSecretFilePath(): string {
   return path.join(path.dirname(resolveDbPath()), ".siteops-secret");
 }
 
 export function isEphemeralStorage(): boolean {
+  if (isRemoteDatabase()) return false;
   resolveDbPath();
   return cachedEphemeral;
 }

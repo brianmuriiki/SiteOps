@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, hasAdminUser } from "@/lib/auth";
-import { isEphemeralStorage } from "@/lib/paths";
+import { isEphemeralStorage, isRemoteDatabase } from "@/lib/paths";
 import { syncScheduler } from "@/lib/scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  syncScheduler();
-  const initialized = hasAdminUser();
+  void syncScheduler();
+  const initialized = await hasAdminUser();
   const user = initialized ? await getCurrentUser() : null;
   return NextResponse.json(
     {
@@ -16,6 +16,7 @@ export async function GET() {
       authenticated: Boolean(user),
       user,
       ephemeralStorage: isEphemeralStorage(),
+      remoteDatabase: isRemoteDatabase(),
     },
     {
       headers: {

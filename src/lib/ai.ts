@@ -1,5 +1,5 @@
 import { decryptSecret, encryptSecret, maskApiKey } from "./crypto";
-import { getDb, getSettings, listProjectsWithMeta, listRenewals, mapCheckRow } from "./db";
+import { dbAll, dbGet, dbRun, getSettings, listProjectsWithMeta, listRenewals, mapCheckRow } from "./db";
 import {
   AI_PROVIDER_PRESETS,
   daysUntilDate,
@@ -26,11 +26,8 @@ const DEFAULT_SYSTEM_PROMPT = `You are SiteOps AI, a concise, practical DevOps a
 Help the user analyze uptime, SSL expirations, slow endpoints, hosting/domain renewals, cost optimizations, incident troubleshooting, and deployment checklists.
 Keep responses crisp, structured, and actionable. Reference exact project names, URLs, HTTP codes, SSL days, and renewal dates from the live fleet snapshot when relevant.`;
 
-export function getStoredAiConfig(): StoredAiConfig {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT * FROM ai_config WHERE id = 1")
-    .get() as Record<string, unknown> | undefined;
+export async function getStoredAiConfig(): Promise<StoredAiConfig> {
+  const row = await dbGet("SELECT * FROM ai_config WHERE id = 1");
 
   if (!row) {
     return {
@@ -70,8 +67,8 @@ export function getStoredAiConfig(): StoredAiConfig {
   };
 }
 
-export function getPublicAiConfig(): AiConfigPublic {
-  const cfg = getStoredAiConfig();
+export async function getPublicAiConfig(): Promise<AiConfigPublic> {
+  const cfg = await getStoredAiConfig();
   return {
     provider: cfg.provider,
     model: cfg.model,
@@ -86,7 +83,7 @@ export function getPublicAiConfig(): AiConfigPublic {
   };
 }
 
-export function saveAiConfig(input: {
+export async function saveAiConfig(input: {
   provider: AiProvider;
   model: string;
   base_url: string | null;
@@ -96,13 +93,14 @@ export function saveAiConfig(input: {
   temperature: number;
   max_tokens: number;
   include_fleet_context: boolean;
-}): AiConfigPublic {
-  const db = getDb();
-  const existingRow = db
-    .prepare("SELECT api_key_encrypted FROM ai_config WHERE id = 1")
-    .get() as { api_key_encrypted: string | null } | undefined;
+}): Promise<AiConfigPublic> {
+  const existingRow = await dbGet(
+    "SELECT api_key_encrypted FROM ai_config WHERE id = 1"
+  );
 
-  let nextEncrypted: string | null = existingRow?.api_key_encrypted ?? null;
+  let nextEncrypted: string | null = existingRow?.api_key_encrypted
+    ? String(existingRow.api_key_encrypted)
+    : null;
   if (input.clear_api_key) {
     nextEncrypted = null;
   } else if (input.api_key && input.api_key.trim().length > 0) {
@@ -110,7 +108,7 @@ export function saveAiConfig(input: {
   }
 
   const now = new Date().toISOString();
-  db.prepare(
+  await dbRun(
     `INSERT INTO ai_config
       (id, provider, model, base_url, api_key_encrypted, system_prompt, temperature, max_tokens, include_fleet_context, updated_at)
      VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -123,35 +121,33 @@ export function saveAiConfig(input: {
        temperature = excluded.temperature,
        max_tokens = excluded.max_tokens,
        include_fleet_context = excluded.include_fleet_context,
-       updated_at = excluded.updated_at`
-  ).run(
-    input.provider,
-    input.model.trim(),
-    input.base_url,
-    nextEncrypted,
-    input.system_prompt?.trim() || null,
-    input.temperature,
-    input.max_tokens,
-    input.include_fleet_context ? 1 : 0,
-    now
+       updated_at = excluded.updated_at`,
+    [
+      input.provider,
+      input.model.trim(),
+      input.base_url,
+      nextEncrypted,
+      input.system_prompt?.trim() || null,
+      input.temperature,
+      input.max_tokens,
+      input.include_fleet_context ? 1 : 0,
+      now,
+    ]
   );
 
   return getPublicAiConfig();
 }
 
-export function listAiConversations(): AiConversation[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT c.id, c.title, c.created_at, c.updated_at,
-              COUNT(m.id) as message_count
-       FROM ai_conversations c
-       LEFT JOIN ai_messages m ON m.conversation_id = c.id
-       GROUP BY c.id
-       ORDER BY c.updated_at DESC, c.id DESC
-       LIMIT 50`
-    )
-    .all() as Array<Record<string, unknown>>;
+export async function listAiConversations(): Promise<AiConversation[]> {
+  const rows = await dbAll(
+    `SELECT c.id, c.title, c.created_at, c.updated_at,
+            COUNT(m.id) as message_count
+     FROM ai_conversations c
+     LEFT JOIN ai_messages m ON m.conversation_id = c.id
+     GROUP BY c.id
+     ORDER BY c.updated_at DESC, c.id DESC
+     LIMIT 50`
+  );
 
   return rows.map((r) => ({
     id: Number(r.id),
@@ -162,16 +158,16 @@ export function listAiConversations(): AiConversation[] {
   }));
 }
 
-export function getAiConversationMessages(conversationId: number): AiMessage[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT id, conversation_id, role, content, model, created_at
-       FROM ai_messages
-       WHERE conversation_id = ?
-       ORDER BY id ASC`
-    )
-    .all(conversationId) as Array<Record<string, unknown>>;
+export async function getAiConversationMessages(
+  conversationId: number
+): Promise<AiMessage[]> {
+  const rows = await dbAll(
+    `SELECT id, conversation_id, role, content, model, created_at
+     FROM ai_messages
+     WHERE conversation_id = ?
+     ORDER BY id ASC`,
+    [conversationId]
+  );
 
   return rows.map((r) => ({
     id: Number(r.id),
@@ -183,11 +179,20 @@ export function getAiConversationMessages(conversationId: number): AiMessage[] {
   }));
 }
 
-export function buildFleetContextSnapshot(): string {
-  const settings = getSettings();
-  const projects = listProjectsWithMeta();
-  const renewals = listRenewals();
-  const db = getDb();
+export async function buildFleetContextSnapshot(): Promise<string> {
+  const [settings, projects, renewals, incidentRows] = await Promise.all([
+    getSettings(),
+    listProjectsWithMeta(),
+    listRenewals(),
+    dbAll(
+      `SELECT h.*, p.name as project_name
+       FROM health_checks h
+       JOIN projects p ON p.id = h.project_id
+       WHERE h.status IN ('down', 'degraded')
+       ORDER BY h.checked_at DESC
+       LIMIT 12`
+    ),
+  ]);
 
   const activeProjects = projects.filter((p) => p.status_manual !== "archived");
   const up = activeProjects.filter((p) => p.last_status === "up").length;
@@ -203,16 +208,6 @@ export function buildFleetContextSnapshot(): string {
     0
   );
 
-  const incidentRows = db
-    .prepare(
-      `SELECT h.*, p.name as project_name
-       FROM health_checks h
-       JOIN projects p ON p.id = h.project_id
-       WHERE h.status IN ('down', 'degraded')
-       ORDER BY h.checked_at DESC
-       LIMIT 12`
-    )
-    .all() as Array<Record<string, unknown>>;
   const incidents = incidentRows.map(mapCheckRow);
 
   const lines: string[] = [
@@ -298,7 +293,7 @@ export async function callAiProvider(options: {
   const useContext =
     options.includeFleetContext ?? config.include_fleet_context;
   const systemText = useContext
-    ? `${baseSystem}\n\n${buildFleetContextSnapshot()}`
+    ? `${baseSystem}\n\n${await buildFleetContextSnapshot()}`
     : baseSystem;
 
   const maxTokens = options.maxTokensOverride ?? config.max_tokens;

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
-import { getDb, listRenewals, mapRenewalRow } from "@/lib/db";
+import { dbGet, dbRun, listRenewals, mapRenewalRow } from "@/lib/db";
 import { renewalCreateSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -10,7 +10,7 @@ export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
-  return NextResponse.json({ renewals: listRenewals() });
+  return NextResponse.json({ renewals: await listRenewals() });
 }
 
 export async function POST(request: Request) {
@@ -33,13 +33,12 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
-  const db = getDb();
   const now = new Date().toISOString();
 
   if (d.project_id) {
-    const exists = db
-      .prepare("SELECT id FROM projects WHERE id = ?")
-      .get(d.project_id);
+    const exists = await dbGet("SELECT id FROM projects WHERE id = ?", [
+      d.project_id,
+    ]);
     if (!exists) {
       return NextResponse.json(
         { error: "Linked project not found" },
@@ -48,15 +47,13 @@ export async function POST(request: Request) {
     }
   }
 
-  const result = db
-    .prepare(
-      `INSERT INTO renewals (
-        project_id, title, category, provider, account_label,
-        cost_amount, currency, billing_cycle, next_renewal_date,
-        auto_renew, status, portal_url, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+  const result = await dbRun(
+    `INSERT INTO renewals (
+      project_id, title, category, provider, account_label,
+      cost_amount, currency, billing_cycle, next_renewal_date,
+      auto_renew, status, portal_url, notes, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
       d.project_id ?? null,
       d.title,
       d.category,
@@ -71,17 +68,20 @@ export async function POST(request: Request) {
       d.portal_url ?? null,
       d.notes ?? null,
       now,
-      now
-    );
+      now,
+    ]
+  );
 
-  const row = db
-    .prepare(
-      `SELECT r.*, p.name as project_name
-       FROM renewals r
-       LEFT JOIN projects p ON p.id = r.project_id
-       WHERE r.id = ?`
-    )
-    .get(Number(result.lastInsertRowid)) as Record<string, unknown>;
+  const row = await dbGet(
+    `SELECT r.*, p.name as project_name
+     FROM renewals r
+     LEFT JOIN projects p ON p.id = r.project_id
+     WHERE r.id = ?`,
+    [result.lastInsertRowid]
+  );
 
-  return NextResponse.json({ renewal: mapRenewalRow(row) }, { status: 201 });
+  return NextResponse.json(
+    { renewal: row ? mapRenewalRow(row) : null },
+    { status: 201 }
+  );
 }

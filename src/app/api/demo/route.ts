@@ -16,11 +16,11 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "seed") {
-    const result = seedDemoData();
+    const result = await seedDemoData();
     return NextResponse.json({ ok: true, ...result });
   }
   if (body.action === "clear") {
-    clearAllData();
+    await clearAllData();
     return NextResponse.json({ ok: true });
   }
 

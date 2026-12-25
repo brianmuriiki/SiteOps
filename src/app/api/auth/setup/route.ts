@@ -6,7 +6,7 @@ import {
   setSessionCookie,
   verifySameOrigin,
 } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { seedDemoData } from "@/lib/seed";
 import { setupSchema } from "@/lib/validation";
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (hasAdminUser()) {
+  if (await hasAdminUser()) {
     return NextResponse.json(
       { error: "Admin account is already configured." },
       { status: 403 }
@@ -49,45 +49,39 @@ export async function POST(request: Request) {
   }
 
   const { username, password, loadDemo } = parsed.data;
-  const db = getDb();
   const now = new Date().toISOString();
   const hash = await hashPasswordAsync(password);
 
-  let userId: number;
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const existing = db
-      .prepare("SELECT COUNT(*) as count FROM admin_users")
-      .get() as { count: number };
-    if (existing.count > 0) {
-      db.exec("ROLLBACK");
-      return NextResponse.json(
-        { error: "Admin account is already configured." },
-        { status: 403 }
-      );
-    }
-
-    const result = db
-      .prepare(
-        "INSERT INTO admin_users (username, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)"
-      )
-      .run(username, hash, now, now);
-    userId = Number(result.lastInsertRowid);
-    db.exec("COMMIT");
-  } catch (err) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      // already rolled back
-    }
-    throw err;
+  // Conditional single-admin insert works atomically on both local SQLite and Turso HTTP
+  const existing = await dbGet("SELECT COUNT(*) as count FROM admin_users");
+  if (Number(existing?.count ?? 0) > 0) {
+    return NextResponse.json(
+      { error: "Admin account is already configured." },
+      { status: 403 }
+    );
   }
+
+  const result = await dbRun(
+    `INSERT INTO admin_users (username, password_hash, created_at, updated_at)
+     SELECT ?, ?, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM admin_users)`,
+    [username, hash, now, now]
+  );
+
+  if (result.changes === 0) {
+    return NextResponse.json(
+      { error: "Admin account is already configured." },
+      { status: 403 }
+    );
+  }
+
+  const userId = result.lastInsertRowid;
 
   if (loadDemo) {
-    seedDemoData();
+    await seedDemoData();
   }
 
-  const { token, expiresAt } = createSession(userId);
+  const { token, expiresAt } = await createSession(userId);
   const response = NextResponse.json(
     { ok: true, user: { id: userId, username } },
     { status: 201 }

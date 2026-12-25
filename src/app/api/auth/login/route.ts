@@ -6,7 +6,7 @@ import {
   verifyPasswordAsync,
   verifySameOrigin,
 } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { dbGet } from "@/lib/db";
 import { checkRateLimit, clearRateLimit, getClientIp } from "@/lib/rate-limit";
 import { loginSchema } from "@/lib/validation";
 
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!hasAdminUser()) {
+  if (!(await hasAdminUser())) {
     return NextResponse.json(
       { error: "No admin account configured yet." },
       { status: 400 }
@@ -58,17 +58,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getDb();
-  const user = db
-    .prepare(
-      "SELECT id, username, password_hash FROM admin_users WHERE LOWER(username) = LOWER(?)"
-    )
-    .get(parsed.data.username) as
-    | { id: number; username: string; password_hash: string }
-    | undefined;
+  const user = await dbGet(
+    "SELECT id, username, password_hash FROM admin_users WHERE LOWER(username) = LOWER(?)",
+    [parsed.data.username]
+  );
 
   const ok = user
-    ? await verifyPasswordAsync(parsed.data.password, user.password_hash)
+    ? await verifyPasswordAsync(parsed.data.password, String(user.password_hash))
     : false;
   if (!user || !ok) {
     return NextResponse.json(
@@ -77,11 +73,13 @@ export async function POST(request: Request) {
     );
   }
 
+  const userId = Number(user.id);
+  const username = String(user.username);
   clearRateLimit(acctKey);
-  const { token, expiresAt } = createSession(user.id);
+  const { token, expiresAt } = await createSession(userId);
   const response = NextResponse.json({
     ok: true,
-    user: { id: user.id, username: user.username },
+    user: { id: userId, username },
   });
   setSessionCookie(response, token, expiresAt, request);
   return response;

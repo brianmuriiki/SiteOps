@@ -35,16 +35,20 @@ npm run build
 npm run start
 ```
 
-## Deploying to Vercel
+## Deploying to Vercel (with Turso / libSQL)
 
-A [vercel.json](./vercel.json) is included and `package.json` requires Node `>=22.5.0` for built-in `node:sqlite`.
+A [vercel.json](./vercel.json) is included. SiteOps uses `@libsql/client`, which works locally with `./data/siteops.db` **and** remotely on Vercel with **Turso** (persistent shared SQLite over HTTP).
 
-Recommended Vercel environment variables:
-- `SITEOPS_COOKIE_SECURE=true` — enforces `Secure` session cookies and HSTS
-- `SITEOPS_ENCRYPTION_KEY` — persistent key for encrypting saved AI API keys across cold starts
-- `ADMIN_USERNAME` / `ADMIN_PASSWORD` — optional auto-seed credentials on cold start
+1. Create a free database at [turso.tech](https://turso.tech) (or via the Vercel Marketplace).
+2. Copy its **Database URL** (`libsql://...`) and **Auth Token**.
+3. Set these environment variables in **Vercel → Project Settings → Environment Variables**:
+   - `TURSO_DATABASE_URL` — your `libsql://...` URL
+   - `TURSO_AUTH_TOKEN` — your Turso auth token
+   - `SITEOPS_COOKIE_SECURE=true` — enforces `Secure` session cookies and HSTS
+   - `SITEOPS_ENCRYPTION_KEY` — persistent random secret for encrypting stored AI API keys
+   - `ADMIN_USERNAME` / `ADMIN_PASSWORD` — optional auto-seed credentials on first deploy
 
-> **Important (Serverless Storage Caveat):** On Vercel (`VERCEL=1`), the project directory is read-only, so SiteOps automatically falls back to `/tmp/siteops/siteops.db`. Data stored in `/tmp` is **ephemeral** and resets on cold starts or redeploys. For permanent persistence, deploy to a host with a persistent disk (VPS, Docker, Railway, Fly.io) or migrate the storage layer to Turso/libSQL or Postgres.
+> Without `TURSO_DATABASE_URL`, serverless hosts like Vercel fall back to ephemeral `/tmp/siteops/siteops.db`, which is **not** shared across serverless instances and will lose sessions/data on cold starts.
 
 ## Optional Environment Variables
 

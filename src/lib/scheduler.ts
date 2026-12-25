@@ -12,7 +12,7 @@ declare global {
     | undefined;
 }
 
-export function syncScheduler(): void {
+export async function syncScheduler(): Promise<void> {
   // Serverless functions freeze between requests; background intervals don't run reliably there.
   if (isServerlessEnvironment()) {
     return;
@@ -20,7 +20,7 @@ export function syncScheduler(): void {
 
   let settings;
   try {
-    settings = getSettings();
+    settings = await getSettings();
   } catch {
     return;
   }

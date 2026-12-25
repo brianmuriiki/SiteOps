@@ -3,8 +3,8 @@ import { getCurrentUser, hasAdminUser, type AuthUser } from "./auth";
 import { syncScheduler } from "./scheduler";
 
 export async function requirePageAuth(): Promise<AuthUser> {
-  syncScheduler();
-  if (!hasAdminUser()) {
+  void syncScheduler();
+  if (!(await hasAdminUser())) {
     redirect("/setup");
   }
   const user = await getCurrentUser();

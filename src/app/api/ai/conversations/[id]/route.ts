@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import { getAiConversationMessages } from "@/lib/ai";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,10 +24,10 @@ export async function GET(
     return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
   }
 
-  const db = getDb();
-  const conv = db
-    .prepare("SELECT id, title, created_at, updated_at FROM ai_conversations WHERE id = ?")
-    .get(id) as Record<string, unknown> | undefined;
+  const conv = await dbGet(
+    "SELECT id, title, created_at, updated_at FROM ai_conversations WHERE id = ?",
+    [id]
+  );
 
   if (!conv) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
@@ -40,7 +40,7 @@ export async function GET(
       created_at: String(conv.created_at),
       updated_at: String(conv.updated_at),
     },
-    messages: getAiConversationMessages(id),
+    messages: await getAiConversationMessages(id),
   });
 }
 
@@ -57,8 +57,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
   }
 
-  const db = getDb();
-  const res = db.prepare("DELETE FROM ai_conversations WHERE id = ?").run(id);
+  const res = await dbRun("DELETE FROM ai_conversations WHERE id = ?", [id]);
   if (res.changes === 0) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   }

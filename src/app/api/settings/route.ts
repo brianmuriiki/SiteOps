@@ -11,7 +11,7 @@ export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
-  return NextResponse.json({ settings: getSettings() });
+  return NextResponse.json({ settings: await getSettings() });
 }
 
 export async function PATCH(request: Request) {
@@ -33,7 +33,7 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const settings = updateSettings(parsed.data);
-  syncScheduler();
+  const settings = await updateSettings(parsed.data);
+  void syncScheduler();
   return NextResponse.json({ settings });
 }

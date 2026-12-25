@@ -1,5 +1,5 @@
 import tls from "node:tls";
-import { getDb, getProjectById, getSettings, mapProjectRow } from "./db";
+import { dbAll, dbGet, dbRun, getProjectById, getSettings, mapProjectRow } from "./db";
 import type { HealthStatus, Project } from "./types";
 
 interface SslInfo {
@@ -154,7 +154,7 @@ function classifyHttpResult(
 
 export async function runProjectCheck(projectOrId: Project | number): Promise<CheckResult> {
   const project =
-    typeof projectOrId === "number" ? getProjectById(projectOrId) : projectOrId;
+    typeof projectOrId === "number" ? await getProjectById(projectOrId) : projectOrId;
   if (!project) {
     throw new Error("Project not found");
   }
@@ -168,7 +168,7 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
 
   const parsed = assertSafeTargetUrl(targetUrl);
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const timeoutMs = settings.default_timeout_ms;
 
   let httpStatus: number | null = null;
@@ -260,41 +260,42 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
     errorMessage = classified.error;
   }
 
-  const db = getDb();
-  db.prepare(
+  await dbRun(
     `INSERT INTO health_checks
       (project_id, checked_at, status, http_status, latency_ms, ssl_days_left, ssl_valid_to, error_message)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    project.id,
-    nowIso,
-    status,
-    httpStatus,
-    latencyMs,
-    sslInfo.daysLeft,
-    sslInfo.validTo,
-    errorMessage
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      project.id,
+      nowIso,
+      status,
+      httpStatus,
+      latencyMs,
+      sslInfo.daysLeft,
+      sslInfo.validTo,
+      errorMessage,
+    ]
   );
 
   // Recompute 24h uptime percentage
   const sinceIso = new Date(Date.now() - 86_400_000).toISOString();
-  const stats = db
-    .prepare(
-      `SELECT COUNT(*) as total,
-              SUM(CASE WHEN status IN ('up', 'degraded') THEN 1 ELSE 0 END) as healthy
-       FROM health_checks
-       WHERE project_id = ? AND checked_at >= ?`
-    )
-    .get(project.id, sinceIso) as { total: number; healthy: number | null };
+  const stats = await dbGet(
+    `SELECT COUNT(*) as total,
+            SUM(CASE WHEN status IN ('up', 'degraded') THEN 1 ELSE 0 END) as healthy
+     FROM health_checks
+     WHERE project_id = ? AND checked_at >= ?`,
+    [project.id, sinceIso]
+  );
 
+  const totalChecks = Number(stats?.total ?? 0);
+  const healthyChecks = Number(stats?.healthy ?? 0);
   const uptime24h =
-    stats.total > 0
-      ? Number((((stats.healthy ?? 0) / stats.total) * 100).toFixed(2))
+    totalChecks > 0
+      ? Number(((healthyChecks / totalChecks) * 100).toFixed(2))
       : status === "down"
       ? 0
       : 100;
 
-  db.prepare(
+  await dbRun(
     `UPDATE projects
      SET last_status = ?,
          last_http_status = ?,
@@ -307,28 +308,30 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
          ssl_checked_at = CASE WHEN ? IS NOT NULL THEN ? ELSE ssl_checked_at END,
          uptime_24h = ?,
          updated_at = ?
-     WHERE id = ?`
-  ).run(
-    status,
-    httpStatus,
-    latencyMs,
-    nowIso,
-    errorMessage,
-    sslInfo.issuer,
-    sslInfo.validTo,
-    sslInfo.daysLeft,
-    sslInfo.validTo,
-    nowIso,
-    uptime24h,
-    nowIso,
-    project.id
+     WHERE id = ?`,
+    [
+      status,
+      httpStatus,
+      latencyMs,
+      nowIso,
+      errorMessage,
+      sslInfo.issuer,
+      sslInfo.validTo,
+      sslInfo.daysLeft,
+      sslInfo.validTo,
+      nowIso,
+      uptime24h,
+      nowIso,
+      project.id,
+    ]
   );
 
   // Prune old checks beyond 90 days to keep DB compact
   const pruneIso = new Date(Date.now() - 90 * 86_400_000).toISOString();
-  db.prepare(
-    "DELETE FROM health_checks WHERE project_id = ? AND checked_at < ?"
-  ).run(project.id, pruneIso);
+  await dbRun(
+    "DELETE FROM health_checks WHERE project_id = ? AND checked_at < ?",
+    [project.id, pruneIso]
+  );
 
   return {
     project_id: project.id,
@@ -346,24 +349,20 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
 export async function runAllProjectChecks(
   projectIds?: number[]
 ): Promise<{ checked: number; results: CheckResult[]; errors: Array<{ project_id: number; error: string }> }> {
-  const db = getDb();
   let rows: Array<Record<string, unknown>>;
   if (projectIds && projectIds.length > 0) {
     const placeholders = projectIds.map(() => "?").join(",");
-    rows = db
-      .prepare(
-        `SELECT * FROM projects WHERE id IN (${placeholders}) AND (health_url IS NOT NULL OR primary_url IS NOT NULL)`
-      )
-      .all(...projectIds) as Array<Record<string, unknown>>;
+    rows = await dbAll(
+      `SELECT * FROM projects WHERE id IN (${placeholders}) AND (health_url IS NOT NULL OR primary_url IS NOT NULL)`,
+      projectIds
+    );
   } else {
-    rows = db
-      .prepare(
-        `SELECT * FROM projects
-         WHERE check_enabled = 1
-           AND status_manual != 'archived'
-           AND (health_url IS NOT NULL OR primary_url IS NOT NULL)`
-      )
-      .all() as Array<Record<string, unknown>>;
+    rows = await dbAll(
+      `SELECT * FROM projects
+       WHERE check_enabled = 1
+         AND status_manual != 'archived'
+         AND (health_url IS NOT NULL OR primary_url IS NOT NULL)`
+    );
   }
 
   const projects = rows.map(mapProjectRow);

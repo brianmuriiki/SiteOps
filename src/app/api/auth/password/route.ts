@@ -7,7 +7,7 @@ import {
   setSessionCookie,
   verifyPasswordAsync,
 } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 import { checkRateLimit, clearRateLimit } from "@/lib/rate-limit";
 import { changePasswordSchema } from "@/lib/validation";
 
@@ -41,13 +41,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT password_hash FROM admin_users WHERE id = ?")
-    .get(auth.user.id) as { password_hash: string } | undefined;
+  const row = await dbGet(
+    "SELECT password_hash FROM admin_users WHERE id = ?",
+    [auth.user.id]
+  );
 
   const ok = row
-    ? await verifyPasswordAsync(parsed.data.currentPassword, row.password_hash)
+    ? await verifyPasswordAsync(
+        parsed.data.currentPassword,
+        String(row.password_hash)
+      )
     : false;
   if (!row || !ok) {
     return NextResponse.json(
@@ -59,13 +62,14 @@ export async function POST(request: Request) {
   clearRateLimit(limitKey);
   const now = new Date().toISOString();
   const nextHash = await hashPasswordAsync(parsed.data.newPassword);
-  db.prepare(
-    "UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?"
-  ).run(nextHash, now, auth.user.id);
+  await dbRun(
+    "UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?",
+    [nextHash, now, auth.user.id]
+  );
 
   // Rotate all sessions and issue a fresh cookie for this browser
-  deleteAllSessionsForUser(auth.user.id);
-  const { token, expiresAt } = createSession(auth.user.id);
+  await deleteAllSessionsForUser(auth.user.id);
+  const { token, expiresAt } = await createSession(auth.user.id);
   const response = NextResponse.json({ ok: true });
   setSessionCookie(response, token, expiresAt, request);
   return response;

@@ -3,7 +3,11 @@
 import React, { useState } from "react";
 import { Lock, ArrowRight } from "lucide-react";
 
-export function LoginClient() {
+export function LoginClient({
+  ephemeralWarning = false,
+}: {
+  ephemeralWarning?: boolean;
+}) {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +59,18 @@ export function LoginClient() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {ephemeralWarning && (
+            <div
+              className="rounded-md px-3 py-2 text-[11px] leading-snug"
+              style={{
+                backgroundColor: "var(--warn-soft)",
+                color: "var(--warn-text)",
+                border: "1px solid var(--warn)",
+              }}
+            >
+              No shared database configured (<code className="font-mono">TURSO_DATABASE_URL</code>). On serverless hosts like Vercel, sessions and sites will not persist across instances until you add Turso credentials.
+            </div>
+          )}
           {error && (
             <div
               className="rounded-md px-3 py-2 text-xs"

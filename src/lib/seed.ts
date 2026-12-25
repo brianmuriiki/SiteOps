@@ -1,4 +1,4 @@
-import { ensureUniqueSlug, getDb } from "./db";
+import { dbExec, dbGet, dbRun, ensureUniqueSlug } from "./db";
 import { slugify } from "./format";
 
 function daysFromNowIso(days: number): string {
@@ -10,14 +10,14 @@ function hoursAgoIso(hours: number): string {
   return new Date(Date.now() - hours * 3_600_000).toISOString();
 }
 
-export function seedDemoData(): { projectsAdded: number; renewalsAdded: number } {
-  const db = getDb();
+export async function seedDemoData(): Promise<{
+  projectsAdded: number;
+  renewalsAdded: number;
+}> {
   const nowIso = new Date().toISOString();
 
-  const existing = db
-    .prepare("SELECT COUNT(*) as count FROM projects")
-    .get() as { count: number };
-  if (existing.count > 0) {
+  const existing = await dbGet("SELECT COUNT(*) as count FROM projects");
+  if (Number(existing?.count ?? 0) > 0) {
     return { projectsAdded: 0, renewalsAdded: 0 };
   }
 
@@ -168,71 +168,64 @@ export function seedDemoData(): { projectsAdded: number; renewalsAdded: number }
     },
   ];
 
-  const insertProject = db.prepare(`
-    INSERT INTO projects (
-      name, slug, type, environment, status_manual,
-      primary_url, health_url, repo_url, docs_url, admin_url,
-      tags, provider, tech_stack, description, notes,
-      is_pinned, check_enabled, expected_status,
-      last_status, last_http_status, last_latency_ms, last_checked_at, last_error,
-      ssl_issuer, ssl_valid_to, ssl_days_left, ssl_checked_at, uptime_24h,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 200, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const insertLink = db.prepare(
-    "INSERT INTO project_links (project_id, label, url, category, sort_order) VALUES (?, ?, ?, ?, ?)"
-  );
-
-  const insertCheck = db.prepare(`
-    INSERT INTO health_checks
-      (project_id, checked_at, status, http_status, latency_ms, ssl_days_left, ssl_valid_to, error_message)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
   const projectIds = new Map<string, number>();
 
   for (const p of sampleProjects) {
-    const slug = ensureUniqueSlug(slugify(p.name));
+    const slug = await ensureUniqueSlug(slugify(p.name));
     const sslValidTo =
       p.ssl_days_left !== null
         ? new Date(Date.now() + p.ssl_days_left * 86_400_000).toISOString()
         : null;
-    const res = insertProject.run(
-      p.name,
-      slug,
-      p.type,
-      p.environment,
-      p.primary_url,
-      p.health_url,
-      p.repo_url,
-      p.docs_url,
-      p.admin_url,
-      JSON.stringify(p.tags),
-      p.provider,
-      p.tech_stack,
-      p.description,
-      "Sample note — replace with your deployment checklist or runbook links.",
-      p.is_pinned,
-      p.last_status,
-      p.last_http_status,
-      p.last_latency_ms,
-      p.last_status === "unknown" ? null : hoursAgoIso(0.1),
-      p.last_error ?? null,
-      p.ssl_issuer,
-      sslValidTo,
-      p.ssl_days_left,
-      sslValidTo ? hoursAgoIso(0.1) : null,
-      p.uptime_24h,
-      nowIso,
-      nowIso
+    const res = await dbRun(
+      `INSERT INTO projects (
+        name, slug, type, environment, status_manual,
+        primary_url, health_url, repo_url, docs_url, admin_url,
+        tags, provider, tech_stack, description, notes,
+        is_pinned, check_enabled, expected_status,
+        last_status, last_http_status, last_latency_ms, last_checked_at, last_error,
+        ssl_issuer, ssl_valid_to, ssl_days_left, ssl_checked_at, uptime_24h,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 200, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        p.name,
+        slug,
+        p.type,
+        p.environment,
+        p.primary_url,
+        p.health_url,
+        p.repo_url,
+        p.docs_url,
+        p.admin_url,
+        JSON.stringify(p.tags),
+        p.provider,
+        p.tech_stack,
+        p.description,
+        "Sample note — replace with your deployment checklist or runbook links.",
+        p.is_pinned,
+        p.last_status,
+        p.last_http_status,
+        p.last_latency_ms,
+        p.last_status === "unknown" ? null : hoursAgoIso(0.1),
+        p.last_error ?? null,
+        p.ssl_issuer,
+        sslValidTo,
+        p.ssl_days_left,
+        sslValidTo ? hoursAgoIso(0.1) : null,
+        p.uptime_24h,
+        nowIso,
+        nowIso,
+      ]
     );
-    const pid = Number(res.lastInsertRowid);
+    const pid = res.lastInsertRowid;
     projectIds.set(p.name, pid);
 
-    p.links.forEach((lnk, idx) => {
-      insertLink.run(pid, lnk.label, lnk.url, lnk.category, idx);
-    });
+    for (let idx = 0; idx < p.links.length; idx++) {
+      const lnk = p.links[idx];
+      await dbRun(
+        "INSERT INTO project_links (project_id, label, url, category, sort_order) VALUES (?, ?, ?, ?, ?)",
+        [pid, lnk.label, lnk.url, lnk.category, idx]
+      );
+    }
 
     if (p.last_status !== "unknown") {
       for (let i = 23; i >= 0; i--) {
@@ -251,15 +244,20 @@ export function seedDemoData(): { projectsAdded: number; renewalsAdded: number }
           err = "High latency";
         }
         const latency = Math.max(40, Math.round(baseLatency + jitter));
-        insertCheck.run(
-          pid,
-          hoursAgoIso(i),
-          st,
-          code,
-          st === "down" ? null : latency,
-          p.ssl_days_left,
-          sslValidTo,
-          err
+        await dbRun(
+          `INSERT INTO health_checks
+            (project_id, checked_at, status, http_status, latency_ms, ssl_days_left, ssl_valid_to, error_message)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            pid,
+            hoursAgoIso(i),
+            st,
+            code,
+            st === "down" ? null : latency,
+            p.ssl_days_left,
+            sslValidTo,
+            err,
+          ]
         );
       }
     }
@@ -364,29 +362,28 @@ export function seedDemoData(): { projectsAdded: number; renewalsAdded: number }
     },
   ];
 
-  const insertRenewal = db.prepare(`
-    INSERT INTO renewals (
-      project_id, title, category, provider, account_label,
-      cost_amount, currency, billing_cycle, next_renewal_date,
-      auto_renew, status, portal_url, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'USD', ?, ?, ?, 'active', ?, ?, ?, ?)
-  `);
-
   for (const r of sampleRenewals) {
-    insertRenewal.run(
-      r.project ? projectIds.get(r.project) ?? null : null,
-      r.title,
-      r.category,
-      r.provider,
-      r.account_label,
-      r.cost_amount,
-      r.billing_cycle,
-      r.next_renewal_date,
-      r.auto_renew,
-      r.portal_url,
-      "Sample billing entry",
-      nowIso,
-      nowIso
+    await dbRun(
+      `INSERT INTO renewals (
+        project_id, title, category, provider, account_label,
+        cost_amount, currency, billing_cycle, next_renewal_date,
+        auto_renew, status, portal_url, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'USD', ?, ?, ?, 'active', ?, ?, ?, ?)`,
+      [
+        r.project ? projectIds.get(r.project) ?? null : null,
+        r.title,
+        r.category,
+        r.provider,
+        r.account_label,
+        r.cost_amount,
+        r.billing_cycle,
+        r.next_renewal_date,
+        r.auto_renew,
+        r.portal_url,
+        "Sample billing entry",
+        nowIso,
+        nowIso,
+      ]
     );
   }
 
@@ -396,9 +393,8 @@ export function seedDemoData(): { projectsAdded: number; renewalsAdded: number }
   };
 }
 
-export function clearAllData(): void {
-  const db = getDb();
-  db.exec(`
+export async function clearAllData(): Promise<void> {
+  await dbExec(`
     DELETE FROM health_checks;
     DELETE FROM project_links;
     DELETE FROM renewals;

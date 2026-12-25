@@ -9,5 +9,5 @@ export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
-  return NextResponse.json({ conversations: listAiConversations() });
+  return NextResponse.json({ conversations: await listAiConversations() });
 }
