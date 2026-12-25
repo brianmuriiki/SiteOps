@@ -1,0 +1,129 @@
+import { NextResponse } from "next/server";
+import { requireApiAuth } from "@/lib/auth";
+import { ensureUniqueSlug, getDb, updateSettings } from "@/lib/db";
+import { slugify } from "@/lib/format";
+import { projectCreateSchema, renewalCreateSchema, settingsUpdateSchema } from "@/lib/validation";
+
+export const runtime = "nodejs";
+
+export async function POST(request: Request) {
+  const auth = await requireApiAuth();
+  if (auth.error) return auth.error;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON backup file" }, { status: 400 });
+  }
+
+  const db = getDb();
+  const now = new Date().toISOString();
+  const idMap = new Map<number, number>();
+  let projectsImported = 0;
+  let renewalsImported = 0;
+
+  if (body.settings && typeof body.settings === "object") {
+    const parsedSettings = settingsUpdateSchema.safeParse(body.settings);
+    if (parsedSettings.success) {
+      updateSettings(parsedSettings.data);
+    }
+  }
+
+  if (Array.isArray(body.projects)) {
+    const insertProject = db.prepare(`
+      INSERT INTO projects (
+        name, slug, type, environment, status_manual,
+        primary_url, health_url, repo_url, docs_url, admin_url,
+        tags, provider, tech_stack, description, notes,
+        is_pinned, check_enabled, expected_status,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertLink = db.prepare(
+      "INSERT INTO project_links (project_id, label, url, category, sort_order) VALUES (?, ?, ?, ?, ?)"
+    );
+
+    for (const raw of body.projects) {
+      const oldId =
+        raw && typeof raw === "object" && "id" in raw ? Number(raw.id) : NaN;
+      const parsed = projectCreateSchema.safeParse(raw);
+      if (!parsed.success) continue;
+      const p = parsed.data;
+      const slug = ensureUniqueSlug(slugify(p.name));
+      const res = insertProject.run(
+        p.name,
+        slug,
+        p.type,
+        p.environment,
+        p.status_manual,
+        p.primary_url ?? null,
+        p.health_url ?? null,
+        p.repo_url ?? null,
+        p.docs_url ?? null,
+        p.admin_url ?? null,
+        JSON.stringify(p.tags ?? []),
+        p.provider ?? null,
+        p.tech_stack ?? null,
+        p.description ?? null,
+        p.notes ?? null,
+        p.is_pinned ? 1 : 0,
+        p.check_enabled ? 1 : 0,
+        p.expected_status ?? null,
+        now,
+        now
+      );
+      const newId = Number(res.lastInsertRowid);
+      if (Number.isInteger(oldId) && oldId > 0) {
+        idMap.set(oldId, newId);
+      }
+      if (p.links) {
+        p.links.forEach((lnk, idx) => {
+          insertLink.run(newId, lnk.label, lnk.url, lnk.category, lnk.sort_order ?? idx);
+        });
+      }
+      projectsImported += 1;
+    }
+  }
+
+  if (Array.isArray(body.renewals)) {
+    const insertRenewal = db.prepare(`
+      INSERT INTO renewals (
+        project_id, title, category, provider, account_label,
+        cost_amount, currency, billing_cycle, next_renewal_date,
+        auto_renew, status, portal_url, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const raw of body.renewals) {
+      const parsed = renewalCreateSchema.safeParse(raw);
+      if (!parsed.success) continue;
+      const r = parsed.data;
+      const mappedProjectId =
+        r.project_id && idMap.has(r.project_id) ? idMap.get(r.project_id) ?? null : null;
+      insertRenewal.run(
+        mappedProjectId,
+        r.title,
+        r.category,
+        r.provider ?? null,
+        r.account_label ?? null,
+        r.cost_amount,
+        r.currency,
+        r.billing_cycle,
+        r.next_renewal_date,
+        r.auto_renew ? 1 : 0,
+        r.status,
+        r.portal_url ?? null,
+        r.notes ?? null,
+        now,
+        now
+      );
+      renewalsImported += 1;
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    projectsImported,
+    renewalsImported,
+  });
+}

@@ -1,0 +1,31 @@
+import { NextResponse } from "next/server";
+import { requireApiAuth } from "@/lib/auth";
+import { runProjectCheck } from "@/lib/checker";
+import { getProjectById } from "@/lib/db";
+
+export const runtime = "nodejs";
+
+export async function POST(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireApiAuth();
+  if (auth.error) return auth.error;
+
+  const { id: rawId } = await context.params;
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) {
+    return NextResponse.json({ error: "Invalid project ID" }, { status: 400 });
+  }
+
+  try {
+    const result = await runProjectCheck(id);
+    const project = getProjectById(id);
+    return NextResponse.json({ result, project });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Health check failed" },
+      { status: 400 }
+    );
+  }
+}

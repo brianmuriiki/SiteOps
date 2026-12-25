@@ -1,0 +1,230 @@
+export type ProjectType = "website" | "web-app" | "api" | "mobile-app" | "tool";
+export type Environment = "production" | "staging" | "development";
+export type ManualStatus = "active" | "maintenance" | "archived";
+export type HealthStatus = "up" | "degraded" | "down" | "unknown";
+export type LinkCategory =
+  | "app"
+  | "admin"
+  | "repo"
+  | "docs"
+  | "monitoring"
+  | "billing"
+  | "other";
+export type RenewalCategory =
+  | "domain"
+  | "hosting"
+  | "database"
+  | "email"
+  | "ssl"
+  | "saas"
+  | "storage"
+  | "other";
+export type BillingCycle = "monthly" | "quarterly" | "yearly" | "one-time";
+export type RenewalStatus = "active" | "paused" | "cancelled";
+
+export interface ProjectLink {
+  id: number;
+  project_id: number;
+  label: string;
+  url: string;
+  category: LinkCategory;
+  sort_order: number;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  slug: string;
+  type: ProjectType;
+  environment: Environment;
+  status_manual: ManualStatus;
+  primary_url: string | null;
+  health_url: string | null;
+  repo_url: string | null;
+  docs_url: string | null;
+  admin_url: string | null;
+  tags: string[];
+  provider: string | null;
+  tech_stack: string | null;
+  description: string | null;
+  notes: string | null;
+  is_pinned: boolean;
+  check_enabled: boolean;
+  expected_status: number | null;
+  last_status: HealthStatus;
+  last_http_status: number | null;
+  last_latency_ms: number | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+  ssl_issuer: string | null;
+  ssl_valid_to: string | null;
+  ssl_days_left: number | null;
+  ssl_checked_at: string | null;
+  uptime_24h: number | null;
+  created_at: string;
+  updated_at: string;
+  links?: ProjectLink[];
+  recent_checks?: HealthCheckPoint[];
+  monthly_cost?: number;
+}
+
+export interface HealthCheck {
+  id: number;
+  project_id: number;
+  checked_at: string;
+  status: Exclude<HealthStatus, "unknown">;
+  http_status: number | null;
+  latency_ms: number | null;
+  ssl_days_left: number | null;
+  ssl_valid_to: string | null;
+  error_message: string | null;
+  project_name?: string;
+  primary_url?: string | null;
+}
+
+export interface HealthCheckPoint {
+  checked_at: string;
+  status: Exclude<HealthStatus, "unknown">;
+  latency_ms: number | null;
+  http_status: number | null;
+}
+
+export interface Renewal {
+  id: number;
+  project_id: number | null;
+  project_name?: string | null;
+  title: string;
+  category: RenewalCategory;
+  provider: string | null;
+  account_label: string | null;
+  cost_amount: number;
+  currency: string;
+  billing_cycle: BillingCycle;
+  next_renewal_date: string;
+  auto_renew: boolean;
+  status: RenewalStatus;
+  portal_url: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AppSettings {
+  check_interval_minutes: number;
+  default_timeout_ms: number;
+  auto_check_enabled: boolean;
+  currency: string;
+  ssl_warn_days: number;
+  renewal_warn_days: number;
+  theme_default: "dark" | "light";
+  degraded_latency_ms: number;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  check_interval_minutes: 5,
+  default_timeout_ms: 8000,
+  auto_check_enabled: false,
+  currency: "USD",
+  ssl_warn_days: 30,
+  renewal_warn_days: 30,
+  theme_default: "dark",
+  degraded_latency_ms: 1500,
+};
+
+export type AiProvider = "openai" | "anthropic" | "gemini" | "custom";
+
+export interface AiConfigPublic {
+  provider: AiProvider;
+  model: string;
+  base_url: string | null;
+  has_api_key: boolean;
+  api_key_masked: string | null;
+  system_prompt: string | null;
+  temperature: number;
+  max_tokens: number;
+  include_fleet_context: boolean;
+  updated_at: string | null;
+}
+
+export interface AiConversation {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count?: number;
+}
+
+export interface AiMessage {
+  id: number;
+  conversation_id: number;
+  role: "user" | "assistant";
+  content: string;
+  model: string | null;
+  created_at: string;
+}
+
+export const AI_PROVIDER_PRESETS: Record<
+  AiProvider,
+  { label: string; defaultModel: string; defaultBaseUrl: string; models: string[]; keyPlaceholder: string }
+> = {
+  openai: {
+    label: "OpenAI",
+    defaultModel: "gpt-4o-mini",
+    defaultBaseUrl: "https://api.openai.com/v1",
+    models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"],
+    keyPlaceholder: "sk-...",
+  },
+  anthropic: {
+    label: "Anthropic (Claude)",
+    defaultModel: "claude-sonnet-4-20250514",
+    defaultBaseUrl: "https://api.anthropic.com/v1",
+    models: ["claude-sonnet-4-20250514", "claude-3-5-haiku-latest", "claude-3-5-sonnet-latest"],
+    keyPlaceholder: "sk-ant-...",
+  },
+  gemini: {
+    label: "Google Gemini",
+    defaultModel: "gemini-2.5-flash",
+    defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+    keyPlaceholder: "AIza...",
+  },
+  custom: {
+    label: "OpenAI-Compatible (Custom)",
+    defaultModel: "llama-3.3-70b-versatile",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    models: [],
+    keyPlaceholder: "API key (optional for local Ollama)",
+  },
+};
+
+export function monthlyCostForRenewal(
+  cost: number,
+  cycle: BillingCycle,
+  status: RenewalStatus
+): number {
+  if (status !== "active") return 0;
+  switch (cycle) {
+    case "monthly":
+      return cost;
+    case "quarterly":
+      return cost / 3;
+    case "yearly":
+      return cost / 12;
+    case "one-time":
+      return 0;
+  }
+}
+
+export function daysUntilDate(isoDate: string | null | undefined): number | null {
+  if (!isoDate) return null;
+  const target = new Date(isoDate);
+  if (Number.isNaN(target.getTime())) return null;
+  const now = new Date();
+  const startToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const startTarget = Date.UTC(
+    target.getUTCFullYear(),
+    target.getUTCMonth(),
+    target.getUTCDate()
+  );
+  return Math.round((startTarget - startToday) / 86_400_000);
+}
