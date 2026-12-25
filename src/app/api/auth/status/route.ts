@@ -10,10 +10,17 @@ export async function GET() {
   syncScheduler();
   const initialized = hasAdminUser();
   const user = initialized ? await getCurrentUser() : null;
-  return NextResponse.json({
-    initialized,
-    authenticated: Boolean(user),
-    user,
-    ephemeralStorage: isEphemeralStorage(),
-  });
+  return NextResponse.json(
+    {
+      initialized,
+      authenticated: Boolean(user),
+      user,
+      ephemeralStorage: isEphemeralStorage(),
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
+    }
+  );
 }
