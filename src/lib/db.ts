@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import path from "node:path";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { resolveDbPath } from "./paths";
 import {
   DEFAULT_SETTINGS,
   monthlyCostForRenewal,
@@ -12,9 +12,6 @@ import {
   type ProjectLink,
   type Renewal,
 } from "./types";
-
-const DB_PATH =
-  process.env.SITEOPS_DB_PATH || path.join(process.cwd(), "data", "siteops.db");
 
 declare global {
   var __siteopsDb: DatabaseSync | undefined;
@@ -189,20 +186,11 @@ function initSchema(db: DatabaseSync): void {
 
 export function getDb(): DatabaseSync {
   if (!globalThis.__siteopsDb) {
-    const dir = path.dirname(DB_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    } else {
-      try {
-        fs.chmodSync(dir, 0o700);
-      } catch {
-        // ignore if unsupported FS
-      }
-    }
-    const db = new DatabaseSync(DB_PATH);
+    const dbPath = resolveDbPath();
+    const db = new DatabaseSync(dbPath);
     initSchema(db);
     for (const suffix of ["", "-wal", "-shm"]) {
-      const target = DB_PATH + suffix;
+      const target = dbPath + suffix;
       if (fs.existsSync(target)) {
         try {
           fs.chmodSync(target, 0o600);

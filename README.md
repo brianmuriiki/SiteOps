@@ -35,6 +35,17 @@ npm run build
 npm run start
 ```
 
+## Deploying to Vercel
+
+A [vercel.json](./vercel.json) is included and `package.json` requires Node `>=22.5.0` for built-in `node:sqlite`.
+
+Recommended Vercel environment variables:
+- `SITEOPS_COOKIE_SECURE=true` — enforces `Secure` session cookies and HSTS
+- `SITEOPS_ENCRYPTION_KEY` — persistent key for encrypting saved AI API keys across cold starts
+- `ADMIN_USERNAME` / `ADMIN_PASSWORD` — optional auto-seed credentials on cold start
+
+> **Important (Serverless Storage Caveat):** On Vercel (`VERCEL=1`), the project directory is read-only, so SiteOps automatically falls back to `/tmp/siteops/siteops.db`. Data stored in `/tmp` is **ephemeral** and resets on cold starts or redeploys. For permanent persistence, deploy to a host with a persistent disk (VPS, Docker, Railway, Fly.io) or migrate the storage layer to Turso/libSQL or Postgres.
+
 ## Optional Environment Variables
 
 See `.env.example`:

@@ -1,10 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-
-const DB_PATH =
-  process.env.SITEOPS_DB_PATH || path.join(process.cwd(), "data", "siteops.db");
-const SECRET_FILE_PATH = path.join(path.dirname(DB_PATH), ".siteops-secret");
+import { resolveSecretFilePath } from "./paths";
 
 let cachedKey: Buffer | null = null;
 
@@ -17,23 +14,31 @@ function getEncryptionKey(): Buffer {
     return cachedKey;
   }
 
-  const dir = path.dirname(SECRET_FILE_PATH);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-
-  if (fs.existsSync(SECRET_FILE_PATH)) {
-    const raw = fs.readFileSync(SECRET_FILE_PATH, "utf8").trim();
-    if (raw.length >= 32) {
-      cachedKey = crypto.createHash("sha256").update(raw).digest();
-      return cachedKey;
+  const secretFilePath = resolveSecretFilePath();
+  const dir = path.dirname(secretFilePath);
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
-  }
 
-  const generated = crypto.randomBytes(32).toString("hex");
-  fs.writeFileSync(SECRET_FILE_PATH, generated, { mode: 0o600 });
-  cachedKey = crypto.createHash("sha256").update(generated).digest();
-  return cachedKey;
+    if (fs.existsSync(secretFilePath)) {
+      const raw = fs.readFileSync(secretFilePath, "utf8").trim();
+      if (raw.length >= 32) {
+        cachedKey = crypto.createHash("sha256").update(raw).digest();
+        return cachedKey;
+      }
+    }
+
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(secretFilePath, generated, { mode: 0o600 });
+    cachedKey = crypto.createHash("sha256").update(generated).digest();
+    return cachedKey;
+  } catch {
+    // Ephemeral fallback if filesystem is strictly unavailable
+    const fallback = crypto.randomBytes(32).toString("hex");
+    cachedKey = crypto.createHash("sha256").update(fallback).digest();
+    return cachedKey;
+  }
 }
 
 export function encryptSecret(plaintext: string): string {

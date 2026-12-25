@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, hasAdminUser } from "@/lib/auth";
+import { isEphemeralStorage } from "@/lib/paths";
 import { syncScheduler } from "@/lib/scheduler";
 
 export const runtime = "nodejs";
@@ -13,5 +14,6 @@ export async function GET() {
     initialized,
     authenticated: Boolean(user),
     user,
+    ephemeralStorage: isEphemeralStorage(),
   });
 }

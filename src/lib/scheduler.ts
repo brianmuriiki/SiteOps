@@ -1,5 +1,6 @@
 import { runAllProjectChecks } from "./checker";
 import { getSettings } from "./db";
+import { isServerlessEnvironment } from "./paths";
 
 declare global {
   var __siteopsScheduler:
@@ -12,7 +13,17 @@ declare global {
 }
 
 export function syncScheduler(): void {
-  const settings = getSettings();
+  // Serverless functions freeze between requests; background intervals don't run reliably there.
+  if (isServerlessEnvironment()) {
+    return;
+  }
+
+  let settings;
+  try {
+    settings = getSettings();
+  } catch {
+    return;
+  }
   if (!globalThis.__siteopsScheduler) {
     globalThis.__siteopsScheduler = { timer: null, intervalMs: 0, running: false };
   }
