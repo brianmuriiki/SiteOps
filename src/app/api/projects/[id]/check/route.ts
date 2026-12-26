@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sendPendingAlerts } from "@/lib/alerts";
+import { explainNoAlert, sendPendingAlerts } from "@/lib/alerts";
 import { requireApiAuth } from "@/lib/auth";
 import { runProjectCheck } from "@/lib/checker";
 import { getProjectById } from "@/lib/db";
@@ -22,6 +22,7 @@ export async function POST(
   try {
     const result = await runProjectCheck(id);
     const alerts = await sendPendingAlerts();
+    if (!alerts.sent && !alerts.error) alerts.note = await explainNoAlert(id);
     const project = await getProjectById(id);
     return NextResponse.json({ result, project, alerts });
   } catch (err) {

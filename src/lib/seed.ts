@@ -6,6 +6,6 @@ export async function clearAllData(): Promise<void> {
     DELETE FROM project_links;
     DELETE FROM renewals;
     DELETE FROM projects;
-    DELETE FROM sent_alerts;
+    DELETE FROM alert_log;
   `);
 }

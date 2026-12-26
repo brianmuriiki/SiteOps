@@ -146,13 +146,18 @@ async function initSchema(client: Client): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_sessions_expires
       ON sessions(expires_at);
 
-    -- What has been emailed already. target_id is a project or, for 'renewal', a renewal.
-    CREATE TABLE IF NOT EXISTS sent_alerts (
+    -- What has been emailed. target_id is a project or, for 'renewal', a renewal.
+    -- sent_at stays empty until the email is accepted.
+    CREATE TABLE IF NOT EXISTS alert_log (
       kind TEXT NOT NULL,
       target_id INTEGER NOT NULL,
       value TEXT NOT NULL,
+      claimed_at TEXT NOT NULL,
+      sent_at TEXT,
       PRIMARY KEY (kind, target_id)
     );
+    -- Replaced by alert_log: it could mark alerts as sent that never were
+    DROP TABLE IF EXISTS sent_alerts;
 
     CREATE TABLE IF NOT EXISTS ai_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),

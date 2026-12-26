@@ -134,6 +134,8 @@ export interface AlertOutcome {
   sent: number;
   to?: string;
   error?: string;
+  /** Why a project that is down sent nothing */
+  note?: string;
 }
 
 /** The most recent attempt to email alerts, shown in Settings */

@@ -1,15 +1,20 @@
 import { dbAll, dbGet, dbRun, getSettings, listRenewals } from "./db";
-import { formatShortDate } from "./format";
+import { formatRelativeTime, formatShortDate } from "./format";
 import { daysUntilDate, type AlertOutcome, type LastAlert } from "./types";
 
 type AlertKind = "down" | "ssl" | "renewal";
+
+// A run that was cut off before it could send gives up its alerts after this long
+const CLAIM_TIMEOUT_MS = 2 * 60_000;
 
 interface Alert {
   /** Used as the email subject when it comes first */
   headline: string;
   detail: string;
-  /** Records the alert as sent. False if another run already did. */
+  /** Reserves the alert for this run. False if another run has it. */
   claim: () => Promise<boolean>;
+  /** Records that the email was accepted */
+  confirm: () => Promise<unknown>;
   /** Undoes claim() after a failed send, so the next run tries again */
   release: () => Promise<unknown>;
 }
@@ -54,21 +59,39 @@ function onceAlert(
   return {
     headline,
     detail,
+    // RETURNING tells whether the row was written. The number of changed rows can't be
+    // used for that: some database servers always report 0.
     claim: async () => {
-      const res = await dbRun(
-        `INSERT INTO sent_alerts (kind, target_id, value) VALUES (?, ?, ?)
-         ON CONFLICT(kind, target_id) DO UPDATE SET value = excluded.value
-         WHERE excluded.value > sent_alerts.value`,
-        [kind, targetId, value]
+      const now = Date.now();
+      const rows = await dbAll(
+        `INSERT INTO alert_log (kind, target_id, value, claimed_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(kind, target_id) DO UPDATE
+           SET value = excluded.value, claimed_at = excluded.claimed_at, sent_at = NULL
+           WHERE (alert_log.sent_at IS NULL AND alert_log.claimed_at < ?)
+              OR (alert_log.sent_at IS NOT NULL AND excluded.kind != 'down'
+                  AND excluded.value > alert_log.value)
+         RETURNING target_id`,
+        [
+          kind,
+          targetId,
+          value,
+          new Date(now).toISOString(),
+          new Date(now - CLAIM_TIMEOUT_MS).toISOString(),
+        ]
       );
-      return res.changes > 0;
+      return rows.length > 0;
     },
-    release: () =>
-      dbRun("DELETE FROM sent_alerts WHERE kind = ? AND target_id = ? AND value = ?", [
+    confirm: () =>
+      dbRun("UPDATE alert_log SET sent_at = ? WHERE kind = ? AND target_id = ?", [
+        new Date().toISOString(),
         kind,
         targetId,
-        value,
       ]),
+    release: () =>
+      dbRun(
+        "DELETE FROM alert_log WHERE kind = ? AND target_id = ? AND value = ? AND sent_at IS NULL",
+        [kind, targetId, value]
+      ),
   };
 }
 
@@ -85,30 +108,30 @@ async function findPendingAlerts(): Promise<Alert[]> {
       `SELECT p.id, p.name, p.last_error, p.last_checked_at,
               COALESCE(p.health_url, p.primary_url) as url
        FROM projects p
-       LEFT JOIN sent_alerts a ON a.kind = 'down' AND a.target_id = p.id
+       LEFT JOIN alert_log a ON a.kind = 'down' AND a.target_id = p.id
        WHERE p.last_status = 'down' AND p.status_manual = 'active' AND p.check_enabled = 1
-         AND a.target_id IS NULL
+         AND a.sent_at IS NULL
        ORDER BY p.name`
     ),
     dbAll(
-      `SELECT p.id, p.name, a.value as down_since, COALESCE(p.health_url, p.primary_url) as url
+      `SELECT p.id, p.name, a.value as down_since, a.sent_at, COALESCE(p.health_url, p.primary_url) as url
        FROM projects p
-       JOIN sent_alerts a ON a.kind = 'down' AND a.target_id = p.id
-       WHERE p.last_status IN ('up', 'degraded')
+       JOIN alert_log a ON a.kind = 'down' AND a.target_id = p.id
+       WHERE a.sent_at IS NOT NULL AND p.last_status IN ('up', 'degraded')
        ORDER BY p.name`
     ),
     dbAll(
       `SELECT p.id, p.name, p.ssl_valid_to, p.ssl_days_left
        FROM projects p
-       LEFT JOIN sent_alerts a ON a.kind = 'ssl' AND a.target_id = p.id
+       LEFT JOIN alert_log a ON a.kind = 'ssl' AND a.target_id = p.id
        WHERE p.ssl_valid_to IS NOT NULL AND p.ssl_days_left <= ?
          AND p.status_manual = 'active' AND p.check_enabled = 1
-         AND (a.target_id IS NULL OR p.ssl_valid_to > a.value)
+         AND (a.sent_at IS NULL OR p.ssl_valid_to > a.value)
        ORDER BY p.ssl_valid_to`,
       [settings.ssl_warn_days]
     ),
     listRenewals(),
-    dbAll("SELECT target_id, value FROM sent_alerts WHERE kind = 'renewal'"),
+    dbAll("SELECT target_id, value FROM alert_log WHERE kind = 'renewal' AND sent_at IS NOT NULL"),
   ]);
 
   const alerts: Alert[] = [];
@@ -133,17 +156,19 @@ async function findPendingAlerts(): Promise<Alert[]> {
       headline: `Back up: ${row.name}`,
       detail: `${row.url}\nWas down since ${formatUtc(since)}`,
       claim: async () => {
-        const res = await dbRun(
-          "DELETE FROM sent_alerts WHERE kind = 'down' AND target_id = ?",
+        const rows = await dbAll(
+          "DELETE FROM alert_log WHERE kind = 'down' AND target_id = ? RETURNING target_id",
           [id]
         );
-        return res.changes > 0;
+        return rows.length > 0;
       },
+      confirm: async () => {},
       release: () =>
-        dbRun("INSERT OR IGNORE INTO sent_alerts (kind, target_id, value) VALUES ('down', ?, ?)", [
-          id,
-          since,
-        ]),
+        dbRun(
+          `INSERT OR IGNORE INTO alert_log (kind, target_id, value, claimed_at, sent_at)
+           VALUES ('down', ?, ?, ?, ?)`,
+          [id, since, String(row.sent_at), String(row.sent_at)]
+        ),
     });
   }
 
@@ -183,6 +208,28 @@ async function findPendingAlerts(): Promise<Alert[]> {
   return alerts;
 }
 
+/** Why checking a project that is down sent no alert, or undefined if it isn't down. */
+export async function explainNoAlert(projectId: number): Promise<string | undefined> {
+  const [settings, row] = await Promise.all([
+    getSettings(),
+    dbGet(
+      `SELECT p.last_status, p.status_manual, p.check_enabled, a.sent_at
+       FROM projects p
+       LEFT JOIN alert_log a ON a.kind = 'down' AND a.target_id = p.id
+       WHERE p.id = ?`,
+      [projectId]
+    ),
+  ]);
+  if (row?.last_status !== "down") return undefined;
+  if (!settings.alert_email) return "No alert: no Alert Email is saved in Settings";
+  if (row.status_manual !== "active") return `No alert: this project is set to ${row.status_manual}`;
+  if (!row.check_enabled) return "No alert: checks are turned off for this project";
+  if (row.sent_at) {
+    return `Already alerted ${formatRelativeTime(String(row.sent_at))}. The next email comes when it recovers`;
+  }
+  return "No alert yet: another check is sending it. If no email arrives, check again in 2 minutes";
+}
+
 async function saveLastAlert(result: LastAlert): Promise<void> {
   await dbRun(
     "INSERT INTO settings (key, value) VALUES ('last_alert', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -208,6 +255,7 @@ export async function sendPendingAlerts(): Promise<AlertOutcome> {
   const claimed: Alert[] = [];
   let to = "";
   let subject = "";
+  let sent = false;
   try {
     to = (await getSettings()).alert_email;
     if (!to) return { sent: 0 };
@@ -226,10 +274,12 @@ export async function sendPendingAlerts(): Promise<AlertOutcome> {
       claimed.map((a) => `${a.headline}\n${a.detail}`).join("\n\n") +
         (host ? `\n\nOpen SiteOps: https://${host}` : "")
     );
+    sent = true;
+    for (const alert of claimed) await alert.confirm();
     await saveLastAlert({ at: new Date().toISOString(), subject, to });
     return { sent: claimed.length, to };
   } catch (err) {
-    for (const alert of claimed) await alert.release().catch(() => {});
+    if (!sent) for (const alert of claimed) await alert.release().catch(() => {});
     const error = err instanceof Error ? err.message : "Email not sent";
     console.error("SiteOps alerts:", error);
     if (subject) await saveLastAlert({ at: new Date().toISOString(), subject, to, error });

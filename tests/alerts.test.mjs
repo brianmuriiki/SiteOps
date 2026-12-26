@@ -152,6 +152,41 @@ test("the result of sending is reported after a check and in Settings", async ()
   assert.equal(last.subject, "Down: Alpha");
 });
 
+test("an alert that was reserved but never sent is picked up again", async () => {
+  // What a run leaves behind when it is cut off before sending
+  const id = await addBrokenSite("Alpha");
+  const reserve = (minutesAgo) =>
+    sql(
+      "INSERT OR REPLACE INTO alert_log (kind, target_id, value, claimed_at) VALUES ('down', ?, 'x', ?)",
+      id,
+      new Date(Date.now() - minutesAgo * 60_000).toISOString()
+    );
+  const check = async () => (await api("POST", `/api/projects/${id}/check`, {})).json.alerts;
+
+  reserve(0);
+  assert.match((await check()).note, /another check is sending it/);
+  assert.equal(mails.length, 0);
+  reserve(3);
+  assert.equal((await check()).sent, 1);
+  assert.equal(mails[0].subject, "Down: Alpha");
+});
+
+test("a check on a site that is down says why it sent no alert", async () => {
+  const id = await addBrokenSite("Alpha");
+  const note = async () => (await api("POST", `/api/projects/${id}/check`, {})).json.alerts.note;
+  await api("PATCH", "/api/settings", { alert_email: "" });
+  assert.match(await note(), /no Alert Email is saved/);
+  await api("PATCH", "/api/settings", { alert_email: "me@example.com" });
+  await api("PATCH", `/api/projects/${id}`, { status_manual: "maintenance" });
+  assert.match(await note(), /set to maintenance/);
+  await api("PATCH", `/api/projects/${id}`, { status_manual: "active", check_enabled: false });
+  assert.match(await note(), /checks are turned off/);
+  await api("PATCH", `/api/projects/${id}`, { check_enabled: true });
+  assert.equal(await note(), undefined, "sent now");
+  assert.match(await note(), /Already alerted/);
+  assert.equal(mails.length, 1);
+});
+
 test("a missing Resend key is reported, and the alert stays pending", async () => {
   const id = await addBrokenSite("Alpha");
   const noKeyApp = await startApp(dataDir); // same database, no RESEND_API_KEY
