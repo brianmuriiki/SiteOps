@@ -39,6 +39,7 @@ import {
   formatShortDate,
 } from "@/lib/format";
 import {
+  type AlertOutcome,
   daysUntilDate,
   monthlyCostsByCurrency,
   type AppSettings,
@@ -62,7 +63,7 @@ export function ProjectDetailClient({
   username: string;
 }) {
   const router = useRouter();
-  const { toast } = useToast();
+  const { toast, toastAlerts } = useToast();
   const [data, setData] = useState<DetailResponse | null>(null);
   const [allProjects, setAllProjects] = useState<Project[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -111,6 +112,7 @@ export function ProjectDetailClient({
       const json = (await res.json()) as {
         error?: string;
         result?: { status: string; latency_ms: number | null };
+        alerts?: AlertOutcome;
       };
       if (!res.ok) {
         toast(json.error || "Check failed", "error");
@@ -121,6 +123,7 @@ export function ProjectDetailClient({
           )})`,
           json.result?.status === "down" ? "error" : "success"
         );
+        toastAlerts(json.alerts);
       }
       await load();
     } catch {

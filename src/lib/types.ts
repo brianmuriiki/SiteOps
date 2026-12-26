@@ -129,6 +129,21 @@ export interface AppSettings {
   alert_email: string;
 }
 
+/** What happened to the alerts of one run of health checks */
+export interface AlertOutcome {
+  sent: number;
+  to?: string;
+  error?: string;
+}
+
+/** The most recent attempt to email alerts, shown in Settings */
+export interface LastAlert {
+  at: string;
+  subject: string;
+  to: string;
+  error?: string;
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   check_interval_minutes: 5,
   default_timeout_ms: 8000,

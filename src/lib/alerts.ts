@@ -1,6 +1,6 @@
-import { dbAll, dbRun, getSettings, listRenewals } from "./db";
+import { dbAll, dbGet, dbRun, getSettings, listRenewals } from "./db";
 import { formatShortDate } from "./format";
-import { daysUntilDate } from "./types";
+import { daysUntilDate, type AlertOutcome, type LastAlert } from "./types";
 
 type AlertKind = "down" | "ssl" | "renewal";
 
@@ -183,6 +183,18 @@ async function findPendingAlerts(): Promise<Alert[]> {
   return alerts;
 }
 
+async function saveLastAlert(result: LastAlert): Promise<void> {
+  await dbRun(
+    "INSERT INTO settings (key, value) VALUES ('last_alert', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [JSON.stringify(result)]
+  ).catch(() => {});
+}
+
+export async function getLastAlert(): Promise<LastAlert | null> {
+  const row = await dbGet("SELECT value FROM settings WHERE key = 'last_alert'");
+  return row ? (JSON.parse(String(row.value)) as LastAlert) : null;
+}
+
 function formatUtc(iso: string): string {
   return `${iso.slice(0, 16).replace("T", " ")} UTC`;
 }
@@ -192,11 +204,13 @@ function formatUtc(iso: string): string {
  * and certificates and renewals that are about to expire. Never throws, so a mail problem
  * can't make health checks fail.
  */
-export async function sendPendingAlerts(): Promise<{ sent: number; error?: string }> {
+export async function sendPendingAlerts(): Promise<AlertOutcome> {
   const claimed: Alert[] = [];
+  let to = "";
+  let subject = "";
   try {
-    const { alert_email: to } = await getSettings();
-    if (!to || !isAlertEmailReady()) return { sent: 0 };
+    to = (await getSettings()).alert_email;
+    if (!to) return { sent: 0 };
 
     for (const alert of await findPendingAlerts()) {
       if (await alert.claim()) claimed.push(alert);
@@ -205,17 +219,20 @@ export async function sendPendingAlerts(): Promise<{ sent: number; error?: strin
 
     const others = claimed.length - 1;
     const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    subject = claimed[0].headline + (others > 0 ? ` (+${others} more)` : "");
     await sendAlertEmail(
       to,
-      claimed[0].headline + (others > 0 ? ` (+${others} more)` : ""),
+      subject,
       claimed.map((a) => `${a.headline}\n${a.detail}`).join("\n\n") +
         (host ? `\n\nOpen SiteOps: https://${host}` : "")
     );
-    return { sent: claimed.length };
+    await saveLastAlert({ at: new Date().toISOString(), subject, to });
+    return { sent: claimed.length, to };
   } catch (err) {
     for (const alert of claimed) await alert.release().catch(() => {});
     const error = err instanceof Error ? err.message : "Email not sent";
     console.error("SiteOps alerts:", error);
-    return { sent: 0, error };
+    if (subject) await saveLastAlert({ at: new Date().toISOString(), subject, to, error });
+    return { sent: 0, to, error };
   }
 }

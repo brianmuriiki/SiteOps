@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useState } from "react";
+import type { AlertOutcome } from "@/lib/types";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 
 type ToastKind = "success" | "error" | "info";
@@ -13,10 +14,13 @@ interface ToastItem {
 
 interface ToastContextValue {
   toast: (message: string, kind?: ToastKind) => void;
+  /** Says whether the alerts of a health check were emailed; silent if there were none */
+  toastAlerts: (alerts: AlertOutcome | undefined) => void;
 }
 
 const ToastContext = createContext<ToastContextValue>({
   toast: () => {},
+  toastAlerts: () => {},
 });
 
 let nextToastId = 1;
@@ -37,8 +41,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [remove]
   );
 
+  const toastAlerts = useCallback(
+    (alerts: AlertOutcome | undefined) => {
+      if (alerts?.error) toast(`Alert: ${alerts.error}`, "error");
+      else if (alerts?.sent) toast(`Alert emailed to ${alerts.to}`, "info");
+    },
+    [toast]
+  );
+
   return (
-    <ToastContext.Provider value={{ toast }}>
+    <ToastContext.Provider value={{ toast, toastAlerts }}>
       {children}
       <div className="fixed bottom-4 right-4 z-[90] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
         {items.map((item) => (

@@ -15,7 +15,8 @@ import { AiSettingsCard } from "./AiSettingsCard";
 import { useTheme } from "./ThemeProvider";
 import { useToast } from "./Toast";
 import { apiFetch } from "@/lib/api-client";
-import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/types";
+import { formatRelativeTime } from "@/lib/format";
+import { DEFAULT_SETTINGS, type AppSettings, type LastAlert } from "@/lib/types";
 
 export function SettingsClient({ username }: { username: string }) {
   const { toast } = useToast();
@@ -24,6 +25,8 @@ export function SettingsClient({ username }: { username: string }) {
   const [savingSettings, setSavingSettings] = useState(false);
   const [alertEmailReady, setAlertEmailReady] = useState(true);
   const [sendingTest, setSendingTest] = useState(false);
+  const [savedAlertEmail, setSavedAlertEmail] = useState("");
+  const [lastAlert, setLastAlert] = useState<LastAlert | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -37,8 +40,13 @@ export function SettingsClient({ username }: { username: string }) {
       const json = (await res.json()) as {
         settings?: AppSettings;
         alertEmailReady?: boolean;
+        lastAlert?: LastAlert | null;
       };
-      if (json.settings) setSettings(json.settings);
+      if (json.settings) {
+        setSettings(json.settings);
+        setSavedAlertEmail(json.settings.alert_email);
+      }
+      setLastAlert(json.lastAlert ?? null);
       setAlertEmailReady(json.alertEmailReady ?? true);
     } catch {
       toast("Failed to load settings", "error");
@@ -64,6 +72,7 @@ export function SettingsClient({ username }: { username: string }) {
         toast(json.error || "Could not save settings", "error");
         return;
       }
+      setSavedAlertEmail(settings.alert_email);
       toast("Settings saved", "success");
     } catch {
       toast("Network error saving settings", "error");
@@ -366,6 +375,23 @@ export function SettingsClient({ username }: { username: string }) {
                   ? "Emails you when a site goes down or comes back, and before SSL certificates and renewals expire."
                   : "Set RESEND_API_KEY on the server to send emails (free, see README)."}
               </p>
+              {settings.alert_email !== savedAlertEmail && (
+                <p className="text-[11px] mt-1 font-medium" style={{ color: "var(--warn-text)" }}>
+                  Not saved yet. Click Save Settings to {settings.alert_email ? "get" : "turn off"}{" "}
+                  alerts.
+                </p>
+              )}
+              {lastAlert && (
+                <p
+                  className="text-[11px] mt-1 break-words"
+                  style={{ color: lastAlert.error ? "var(--down-text)" : "var(--text-muted)" }}
+                >
+                  Last alert ({formatRelativeTime(lastAlert.at)}): “{lastAlert.subject}”{" "}
+                  {lastAlert.error
+                    ? `to ${lastAlert.to} failed. ${lastAlert.error}`
+                    : `sent to ${lastAlert.to}`}
+                </p>
+              )}
             </div>
 
             <label className="block">

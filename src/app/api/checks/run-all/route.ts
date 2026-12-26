@@ -22,6 +22,6 @@ export async function POST(request: Request) {
   }
 
   const outcome = await runAllProjectChecks(projectIds);
-  await sendPendingAlerts();
-  return NextResponse.json(outcome);
+  const alerts = await sendPendingAlerts();
+  return NextResponse.json({ ...outcome, alerts });
 }

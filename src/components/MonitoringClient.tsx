@@ -15,7 +15,7 @@ import {
   formatShortDate,
   formatUrlHost,
 } from "@/lib/format";
-import type { AppSettings, HealthCheck, Project } from "@/lib/types";
+import type { AlertOutcome, AppSettings, HealthCheck, Project } from "@/lib/types";
 
 interface MonitoringSummary {
   kpis: {
@@ -32,7 +32,7 @@ interface MonitoringSummary {
 }
 
 export function MonitoringClient({ username }: { username: string }) {
-  const { toast } = useToast();
+  const { toast, toastAlerts } = useToast();
   const [data, setData] = useState<MonitoringSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [checkingAll, setCheckingAll] = useState(false);
@@ -64,8 +64,9 @@ export function MonitoringClient({ username }: { username: string }) {
     setCheckingAll(true);
     try {
       const res = await apiFetch("/api/checks/run-all", { method: "POST" });
-      const json = (await res.json()) as { checked: number };
+      const json = (await res.json()) as { checked: number; alerts?: AlertOutcome };
       toast(`Checked ${json.checked} endpoint${json.checked === 1 ? "" : "s"}`, "success");
+      toastAlerts(json.alerts);
       await load();
     } catch {
       toast("Check sweep failed", "error");

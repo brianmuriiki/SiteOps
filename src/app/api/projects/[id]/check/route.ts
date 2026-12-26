@@ -21,9 +21,9 @@ export async function POST(
 
   try {
     const result = await runProjectCheck(id);
-    await sendPendingAlerts();
+    const alerts = await sendPendingAlerts();
     const project = await getProjectById(id);
-    return NextResponse.json({ result, project });
+    return NextResponse.json({ result, project, alerts });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Health check failed" },

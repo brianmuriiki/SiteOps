@@ -69,6 +69,8 @@ Alerts are sent through [Resend](https://resend.com), whose free plan covers 100
 2. Create an API key, set it as `RESEND_API_KEY`, and restart or redeploy.
 3. In **Settings**, enter the same address as **Alert Email**, click **Send Test**, and save.
 
+If an email doesn't arrive, **Settings** shows whether the last alert was sent or why it failed. If it was sent, look in your spam folder and under **Emails** in Resend.
+
 Alerts go out after health checks run, so turn on **Background Auto-Checks** too. Everything new in a run is combined into one email. Projects set to maintenance or archived, or with checks turned off, don't send down or SSL alerts.
 
 To send to another address, verify a domain in Resend and set `ALERT_EMAIL_FROM`, for example `SiteOps <alerts@your-domain.com>`.
