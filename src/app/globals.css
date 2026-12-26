@@ -7,16 +7,16 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: #090c12;
-  --bg-surface: #0f141e;
-  --bg-elevated: #141b27;
-  --bg-hover: #1a2232;
-  --bg-input: #0b0f17;
-  --border-subtle: #1e2736;
-  --border-strong: #2c384e;
-  --text-primary: #e6ecf5;
-  --text-secondary: #98a6bd;
-  --text-muted: #64748b;
+  --bg-canvas: #000000;
+  --bg-surface: #0a0a0a;
+  --bg-elevated: #121212;
+  --bg-hover: #1a1a1a;
+  --bg-input: #050505;
+  --border-subtle: #222222;
+  --border-strong: #333333;
+  --text-primary: #f5f5f5;
+  --text-secondary: #a3a3a3;
+  --text-muted: #737373;
   --accent: #38bdf8;
   --accent-soft: rgba(56, 189, 248, 0.14);
   --accent-text: #7dd3fc;
@@ -29,9 +29,9 @@
   --down: #ef4444;
   --down-soft: rgba(239, 68, 68, 0.15);
   --down-text: #f87171;
-  --unknown: #64748b;
-  --unknown-soft: rgba(100, 116, 139, 0.16);
-  --chart-grid: #1e2736;
+  --unknown: #737373;
+  --unknown-soft: rgba(115, 115, 115, 0.18);
+  --chart-grid: #222222;
 }
 
 [data-theme="light"] {
