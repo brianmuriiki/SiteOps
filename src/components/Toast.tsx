@@ -14,7 +14,7 @@ interface ToastItem {
 
 interface ToastContextValue {
   toast: (message: string, kind?: ToastKind) => void;
-  /** Says whether the alerts of a health check were emailed; silent if there were none */
+  /** Says whether the alerts of a health check were emailed; or why not */
   toastAlerts: (alerts: AlertOutcome | undefined) => void;
 }
 
@@ -45,6 +45,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (alerts: AlertOutcome | undefined) => {
       if (alerts?.error) toast(`Alert: ${alerts.error}`, "error");
       else if (alerts?.sent) toast(`Alert emailed to ${alerts.to}`, "info");
+      else if (alerts?.note) toast(alerts.note, "info");
     },
     [toast]
   );
