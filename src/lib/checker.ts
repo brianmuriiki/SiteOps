@@ -47,14 +47,11 @@ function normalizeUrlHost(parsed: URL): string {
 }
 
 function isBlockedIp(address: string): boolean {
-  const normalized =
-    address.toLowerCase().startsWith("::ffff:")
-      ? address.slice(7)
-      : address;
-  const version = net.isIP(normalized);
-  if (version === 4) return blockedAddresses.check(normalized, "ipv4");
-  if (version === 6) return blockedAddresses.check(address, "ipv6");
-  return false;
+  // The "ipv6" check also applies the IPv4 rules to IPv4-mapped addresses, including
+  // the hex form (::ffff:a9fe:a9fe) that URL parsing produces.
+  const version = net.isIP(address);
+  if (version === 0) return false;
+  return blockedAddresses.check(address, version === 4 ? "ipv4" : "ipv6");
 }
 
 function assertSafeTargetUrl(rawUrl: string): URL {

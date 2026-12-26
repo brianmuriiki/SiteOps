@@ -3,27 +3,28 @@ import { test } from "node:test";
 import {
   makeDataDir,
   removeDataDir,
+  request,
   setupAdmin,
   sleep,
   startApp,
-  startStub,
 } from "./helpers.mjs";
 
 // Slow by nature: one minute is the shortest interval the app allows.
 test("automatic checks resume after a restart without any visitor", async (t) => {
-  let hits = 0;
-  const stub = await startStub((_req, res) => {
-    hits += 1;
-    res.end();
-  });
-  t.after(() => stub.close());
   const dataDir = makeDataDir();
   t.after(() => removeDataDir(dataDir));
 
+  let cookie;
   const first = await startApp(dataDir);
   try {
     const api = await setupAdmin(first.baseUrl);
-    await api("POST", "/api/projects", { name: "Watched", primary_url: stub.url });
+    cookie = api.cookie;
+    // Local addresses can't be checked, so use a name that never resolves: the check
+    // fails, but it is recorded.
+    await api("POST", "/api/projects", {
+      name: "Watched",
+      primary_url: "http://siteops-test.invalid/",
+    });
     await api("PATCH", "/api/settings", {
       auto_check_enabled: true,
       check_interval_minutes: 1,
@@ -32,12 +33,13 @@ test("automatic checks resume after a restart without any visitor", async (t) =>
     await first.stop();
   }
 
-  hits = 0;
   const second = await startApp(dataDir); // startApp sends no requests
   try {
-    const deadline = Date.now() + 75_000;
-    while (hits === 0 && Date.now() < deadline) await sleep(250);
-    assert.ok(hits > 0, "no check ran within 75s of the restart");
+    // Ask only once, after a check is due: opening the app could start the scheduler
+    await sleep(66_000);
+    const res = await request(second.baseUrl, "GET", "/api/projects/1", { cookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.checks.length, 1, "no check ran after the restart");
   } finally {
     await second.stop();
   }

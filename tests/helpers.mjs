@@ -33,7 +33,7 @@ function freePort() {
 }
 
 /** Starts the app and waits for "Ready" without sending it any request. */
-export async function startApp(dataDir) {
+export async function startApp(dataDir, extraEnv = {}) {
   const env = { ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" };
   // Never let a developer's real configuration reach the tests
   for (const key of [
@@ -45,10 +45,14 @@ export async function startApp(dataDir) {
     "ADMIN_PASSWORD",
     "SITEOPS_ENCRYPTION_KEY",
     "SITEOPS_COOKIE_SECURE",
+    "SITEOPS_TRUST_PROXY",
+    "VERCEL",
+    "VERCEL_ENV",
   ]) {
     env[key] = "";
   }
   env.SITEOPS_DB_PATH = path.join(dataDir, "siteops.db");
+  Object.assign(env, extraEnv);
 
   const port = await freePort();
   const child = spawn(
@@ -101,7 +105,10 @@ export async function setupAdmin(baseUrl) {
   });
   if (res.status !== 201) throw new Error(`Setup failed: ${res.status}`);
   const cookie = res.headers.getSetCookie()[0].split(";")[0];
-  return (method, url, body) => request(baseUrl, method, url, { body, cookie });
+  return Object.assign(
+    (method, url, body) => request(baseUrl, method, url, { body, cookie }),
+    { cookie }
+  );
 }
 
 export async function startStub(handler) {

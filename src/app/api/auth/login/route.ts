@@ -19,6 +19,9 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const GLOBAL_LOGIN_KEY = "login:global";
 const GLOBAL_LOGIN_MAX = 30;
 
+// Verified when the username is unknown, so response time doesn't reveal which exist.
+const DUMMY_PASSWORD_HASH = `${"0".repeat(32)}:${"0".repeat(128)}`;
+
 export async function POST(request: Request) {
   const csrfError = verifySameOrigin(request);
   if (csrfError) return csrfError;
@@ -80,9 +83,10 @@ export async function POST(request: Request) {
     [parsed.data.username]
   );
 
-  const ok = user
-    ? await verifyPasswordAsync(parsed.data.password, String(user.password_hash))
-    : false;
+  const ok = await verifyPasswordAsync(
+    parsed.data.password,
+    user ? String(user.password_hash) : DUMMY_PASSWORD_HASH
+  );
   if (!user || !ok) {
     return NextResponse.json(
       { error: "Invalid username or password" },

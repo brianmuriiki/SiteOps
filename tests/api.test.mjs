@@ -16,7 +16,8 @@ let dataDir;
 
 before(async () => {
   dataDir = makeDataDir();
-  app = await startApp(dataDir);
+  // Trusting the proxy header lets the login tests act as many different clients
+  app = await startApp(dataDir, { SITEOPS_TRUST_PROXY: "true" });
   api = await setupAdmin(app.baseUrl);
 });
 
@@ -265,12 +266,47 @@ describe("AI requests", () => {
   }
 });
 
-describe("login rate limit", () => {
-  const login = (password, ip) =>
+describe("health check targets", () => {
+  for (const host of [
+    "169.254.169.254",
+    "[::ffff:169.254.169.254]",
+    "[::ffff:a9fe:a9fe]",
+    "[fd00:ec2::254]",
+  ]) {
+    test(`refuses cloud metadata address ${host}`, async () => {
+      const created = await api("POST", "/api/projects", {
+        name: "Metadata",
+        primary_url: `http://${host}/`,
+      });
+      const res = await api("POST", `/api/projects/${created.json.project.id}/check`, {});
+      assert.equal(res.status, 400);
+      assert.match(res.json.error, /Blocked/);
+    });
+  }
+});
+
+describe("login", () => {
+  const login = (password, ip, username = "admin") =>
     request(app.baseUrl, "POST", "/api/auth/login", {
-      body: { username: "admin", password },
+      body: { username, password },
       headers: { "X-Forwarded-For": ip },
     });
+
+  test("takes as long for an unknown username as for a real one", async () => {
+    const times = { admin: [], nobody: [] };
+    for (let i = 0; i < 9; i++) {
+      for (const username of ["admin", "nobody"]) {
+        const start = performance.now();
+        const res = await login("wrong", `10.0.${username.length}.${i}`, username);
+        times[username].push(performance.now() - start);
+        assert.equal(res.status, 401);
+      }
+    }
+    assert.equal((await login(PASSWORD, "10.0.0.1")).status, 200); // reset the count
+    const median = (list) => list.sort((a, b) => a - b)[4];
+    // Skipping the password hash made unknown usernames about 10x faster
+    assert.ok(median(times.nobody) > median(times.admin) / 2, JSON.stringify(times));
+  });
 
   // Keep the lockout test last: it uses up the login allowance of this server
   test("a successful login resets the count", async () => {
