@@ -77,7 +77,12 @@ export function verifySameOrigin(request: Request): NextResponse | null {
   } catch {
     return NextResponse.json({ error: "Invalid Origin header" }, { status: 403 });
   }
-  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const trustProxy =
+    process.env.SITEOPS_TRUST_PROXY === "true" ||
+    Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const forwardedHost = trustProxy
+    ? request.headers.get("x-forwarded-host")?.split(",")[0]?.trim()
+    : null;
   const host = (forwardedHost || request.headers.get("host") || "").toLowerCase();
   if (!host || originHost !== host) {
     return NextResponse.json(

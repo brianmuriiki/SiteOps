@@ -43,7 +43,9 @@ export function AiDrawer({
     config?.provider === "custom" &&
     Boolean(
       config.base_url &&
-        /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(config.base_url)
+        /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(
+          config.base_url
+        )
     );
   const ready = Boolean(config?.has_api_key || isLocalCustom);
 

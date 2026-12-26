@@ -704,7 +704,11 @@ export function OverviewClient({ username }: { username: string }) {
                     </span>
                     <RenewalUrgencyBadge
                       days={item.daysLeft}
-                      warnDays={data?.settings.renewal_warn_days ?? 30}
+                      warnDays={
+                        item.kind === "ssl"
+                          ? data?.settings.ssl_warn_days ?? 30
+                          : data?.settings.renewal_warn_days ?? 30
+                      }
                     />
                   </div>
                 </Link>

@@ -108,14 +108,29 @@ export function SettingsClient({ username }: { username: string }) {
       const json = (await res.json()) as {
         projectsImported?: number;
         renewalsImported?: number;
+        projectsSkipped?: number;
+        renewalsSkipped?: number;
+        invalidProjects?: number;
+        invalidRenewals?: number;
         error?: string;
       };
       if (!res.ok) {
         toast(json.error || "Import failed", "error");
       } else {
+        await load();
+        const rejected =
+          (json.invalidProjects ?? 0) + (json.invalidRenewals ?? 0);
+        const skipped =
+          (json.projectsSkipped ?? 0) + (json.renewalsSkipped ?? 0);
+        const details =
+          rejected > 0
+            ? ` (${rejected} invalid record${rejected === 1 ? "" : "s"} skipped)`
+            : skipped > 0
+              ? ` (${skipped} existing record${skipped === 1 ? "" : "s"} updated)`
+              : "";
         toast(
-          `Imported ${json.projectsImported ?? 0} projects & ${json.renewalsImported ?? 0} renewals`,
-          "success"
+          `Imported ${json.projectsImported ?? 0} projects & ${json.renewalsImported ?? 0} renewals${details}`,
+          rejected > 0 ? "info" : "success"
         );
       }
     } catch {

@@ -44,6 +44,17 @@ export async function PATCH(
   }
 
   const d = parsed.data;
+  if (d.project_id) {
+    const linkedProject = await dbGet("SELECT id FROM projects WHERE id = ?", [
+      d.project_id,
+    ]);
+    if (!linkedProject) {
+      return NextResponse.json(
+        { error: "Linked project not found" },
+        { status: 400 }
+      );
+    }
+  }
   const updates: string[] = [];
   const params: Array<string | number | null> = [];
   const push = (col: string, val: string | number | null) => {

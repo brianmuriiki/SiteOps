@@ -1,3 +1,5 @@
+import { parseDateOnly } from "./format";
+
 export type ProjectType = "website" | "web-app" | "api" | "mobile-app" | "tool";
 export type Environment = "production" | "staging" | "development";
 export type ManualStatus = "active" | "maintenance" | "archived";
@@ -231,14 +233,14 @@ export function monthlyCostForRenewal(
 
 export function daysUntilDate(isoDate: string | null | undefined): number | null {
   if (!isoDate) return null;
-  const target = new Date(isoDate);
+  const target = parseDateOnly(isoDate) ?? new Date(isoDate);
   if (Number.isNaN(target.getTime())) return null;
   const now = new Date();
-  const startToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const startToday = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const startTarget = Date.UTC(
-    target.getUTCFullYear(),
-    target.getUTCMonth(),
-    target.getUTCDate()
+    target.getFullYear(),
+    target.getMonth(),
+    target.getDate()
   );
   return Math.round((startTarget - startToday) / 86_400_000);
 }

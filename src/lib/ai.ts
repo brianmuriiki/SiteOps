@@ -28,6 +28,15 @@ const DEFAULT_SYSTEM_PROMPT = `You are SiteOps AI, a concise, practical DevOps a
 Help the user analyze uptime, SSL expirations, slow endpoints, hosting/domain renewals, cost optimizations, incident troubleshooting, and deployment checklists.
 Keep responses crisp, structured, and actionable. Reference exact project names, URLs, HTTP codes, SSL days, and renewal dates from the live fleet snapshot when relevant.`;
 
+function parseAiProvider(raw: unknown): AiProvider {
+  const providerRaw = String(raw || "openai");
+  return providerRaw === "anthropic" ||
+    providerRaw === "gemini" ||
+    providerRaw === "custom"
+    ? providerRaw
+    : "openai";
+}
+
 export async function getStoredAiConfig(): Promise<StoredAiConfig> {
   const row = await dbGet("SELECT * FROM ai_config WHERE id = 1");
 
@@ -45,13 +54,7 @@ export async function getStoredAiConfig(): Promise<StoredAiConfig> {
     };
   }
 
-  const providerRaw = String(row.provider || "openai");
-  const provider: AiProvider =
-    providerRaw === "anthropic" ||
-    providerRaw === "gemini" ||
-    providerRaw === "custom"
-      ? providerRaw
-      : "openai";
+  const provider = parseAiProvider(row.provider);
 
   const encrypted = row.api_key_encrypted ? String(row.api_key_encrypted) : null;
   const apiKey = encrypted ? decryptSecret(encrypted) : null;
@@ -100,6 +103,11 @@ export async function saveAiConfig(input: {
     "SELECT provider, base_url, api_key_encrypted FROM ai_config WHERE id = 1"
   );
 
+  const targetChanged = !isSameAiTarget(input, {
+    provider: parseAiProvider(existingRow?.provider),
+    base_url: existingRow?.base_url ? String(existingRow.base_url) : null,
+  });
+
   let nextEncrypted: string | null = existingRow?.api_key_encrypted
     ? String(existingRow.api_key_encrypted)
     : null;
@@ -107,14 +115,8 @@ export async function saveAiConfig(input: {
     nextEncrypted = null;
   } else if (input.api_key && input.api_key.trim().length > 0) {
     nextEncrypted = encryptSecret(input.api_key.trim());
-  } else if (
-    existingRow &&
-    !isSameAiTarget(input, {
-      provider: String(existingRow.provider) as AiProvider,
-      base_url: existingRow.base_url ? String(existingRow.base_url) : null,
-    })
-  ) {
-    // Never carry a stored key over to a different provider or base URL
+  } else if (targetChanged) {
+    // Never carry an existing key over to a different provider or endpoint.
     nextEncrypted = null;
   }
 

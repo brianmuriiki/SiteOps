@@ -43,7 +43,9 @@ export async function POST(request: Request) {
       nextProvider === "custom" &&
       Boolean(
         nextBaseUrl &&
-          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(nextBaseUrl)
+          /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(
+            nextBaseUrl
+          )
       );
     if (!isLocalCustom) {
       return NextResponse.json(
