@@ -14,6 +14,7 @@ import { AppShell } from "./AppShell";
 import { AiSettingsCard } from "./AiSettingsCard";
 import { useTheme } from "./ThemeProvider";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/types";
 
 export function SettingsClient({ username }: { username: string }) {
@@ -30,7 +31,7 @@ export function SettingsClient({ username }: { username: string }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/settings", { cache: "no-store" });
+      const res = await apiFetch("/api/settings", { cache: "no-store" });
       const json = (await res.json()) as { settings?: AppSettings };
       if (json.settings) setSettings(json.settings);
     } catch {
@@ -46,7 +47,7 @@ export function SettingsClient({ username }: { username: string }) {
     e.preventDefault();
     setSavingSettings(true);
     try {
-      const res = await fetch("/api/settings", {
+      const res = await apiFetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
@@ -73,7 +74,7 @@ export function SettingsClient({ username }: { username: string }) {
     }
     setSavingPassword(true);
     try {
-      const res = await fetch("/api/auth/password", {
+      const res = await apiFetch("/api/auth/password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword }),
@@ -99,7 +100,7 @@ export function SettingsClient({ username }: { username: string }) {
     if (!file) return;
     try {
       const text = await file.text();
-      const res = await fetch("/api/import", {
+      const res = await apiFetch("/api/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: text,
@@ -145,7 +146,7 @@ export function SettingsClient({ username }: { username: string }) {
     ) {
       return;
     }
-    const res = await fetch("/api/demo", {
+    const res = await apiFetch("/api/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "clear" }),

@@ -11,8 +11,12 @@ import {
   Zap,
 } from "lucide-react";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import {
   AI_PROVIDER_PRESETS,
+  DEFAULT_AI_MAX_TOKENS,
+  MAX_AI_MAX_TOKENS,
+  isSameAiTarget,
   type AiConfigPublic,
   type AiProvider,
 } from "@/lib/types";
@@ -25,9 +29,13 @@ export function AiSettingsCard() {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [maskedKey, setMaskedKey] = useState<string | null>(null);
+  const [savedTarget, setSavedTarget] = useState<{
+    provider: AiProvider;
+    base_url: string | null;
+  } | null>(null);
   const [systemPrompt, setSystemPrompt] = useState("");
   const [temperature, setTemperature] = useState(0.4);
-  const [maxTokens, setMaxTokens] = useState(1500);
+  const [maxTokens, setMaxTokens] = useState(DEFAULT_AI_MAX_TOKENS);
   const [includeContext, setIncludeContext] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -38,7 +46,7 @@ export function AiSettingsCard() {
 
   const loadConfig = useCallback(async () => {
     try {
-      const res = await fetch("/api/ai/config", { cache: "no-store" });
+      const res = await apiFetch("/api/ai/config", { cache: "no-store" });
       const json = (await res.json()) as { config?: AiConfigPublic };
       if (!json.config) return;
       const c = json.config;
@@ -47,6 +55,7 @@ export function AiSettingsCard() {
       setBaseUrl(c.base_url ?? "");
       setHasKey(c.has_api_key);
       setMaskedKey(c.api_key_masked);
+      setSavedTarget({ provider: c.provider, base_url: c.base_url });
       setSystemPrompt(c.system_prompt ?? "");
       setTemperature(c.temperature);
       setMaxTokens(c.max_tokens);
@@ -76,7 +85,7 @@ export function AiSettingsCard() {
     setSaving(true);
     setTestResult(null);
     try {
-      const res = await fetch("/api/ai/config", {
+      const res = await apiFetch("/api/ai/config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -100,8 +109,16 @@ export function AiSettingsCard() {
       }
       setHasKey(json.config.has_api_key);
       setMaskedKey(json.config.api_key_masked);
+      setSavedTarget({
+        provider: json.config.provider,
+        base_url: json.config.base_url,
+      });
       setApiKeyInput("");
-      toast("AI Assistant configuration saved (encrypted at rest)", "success");
+      if (hasKey && !json.config.has_api_key) {
+        toast("Saved. Provider or URL changed, so the old API key was removed", "info");
+      } else {
+        toast("AI Assistant configuration saved (encrypted at rest)", "success");
+      }
     } catch {
       toast("Network error saving AI config", "error");
     } finally {
@@ -111,7 +128,7 @@ export function AiSettingsCard() {
 
   const handleClearKey = async () => {
     if (!confirm("Remove the saved API key?")) return;
-    const res = await fetch("/api/ai/config", {
+    const res = await apiFetch("/api/ai/config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -138,7 +155,7 @@ export function AiSettingsCard() {
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await fetch("/api/ai/test", {
+      const res = await apiFetch("/api/ai/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -173,6 +190,10 @@ export function AiSettingsCard() {
   };
 
   const preset = AI_PROVIDER_PRESETS[provider];
+  const keepsSavedKey =
+    hasKey &&
+    savedTarget !== null &&
+    isSameAiTarget({ provider, base_url: baseUrl.trim() || null }, savedTarget);
 
   return (
     <section
@@ -313,9 +334,11 @@ export function AiSettingsCard() {
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
               placeholder={
-                hasKey
+                keepsSavedKey
                   ? "Leave blank to keep existing encrypted key"
-                  : preset.keyPlaceholder
+                  : hasKey
+                    ? "Enter a key for this provider (the saved one will be removed)"
+                    : preset.keyPlaceholder
               }
               className="input-field w-full rounded-md px-2.5 py-1.5 text-xs font-mono"
             />
@@ -326,24 +349,26 @@ export function AiSettingsCard() {
           </label>
 
           <div className="grid grid-cols-2 gap-2.5">
-            <label className="block">
-              <span
-                className="block text-[11px] font-medium mb-1"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                Temp ({temperature})
-              </span>
-              <input
-                type="number"
-                step="0.1"
-                min="0"
-                max="2"
-                value={temperature}
-                onChange={(e) => setTemperature(Number(e.target.value))}
-                className="input-field w-full rounded-md px-2 py-1.5 text-xs font-mono"
-              />
-            </label>
-            <label className="block">
+            {provider === "custom" && (
+              <label className="block">
+                <span
+                  className="block text-[11px] font-medium mb-1"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Temp ({temperature})
+                </span>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="2"
+                  value={temperature}
+                  onChange={(e) => setTemperature(Number(e.target.value))}
+                  className="input-field w-full rounded-md px-2 py-1.5 text-xs font-mono"
+                />
+              </label>
+            )}
+            <label className={provider === "custom" ? "block" : "block col-span-2"}>
               <span
                 className="block text-[11px] font-medium mb-1"
                 style={{ color: "var(--text-secondary)" }}
@@ -352,9 +377,9 @@ export function AiSettingsCard() {
               </span>
               <input
                 type="number"
-                step="64"
+                step="1"
                 min="64"
-                max="8192"
+                max={MAX_AI_MAX_TOKENS}
                 value={maxTokens}
                 onChange={(e) => setMaxTokens(Number(e.target.value))}
                 className="input-field w-full rounded-md px-2 py-1.5 text-xs font-mono"

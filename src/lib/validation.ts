@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeUrl } from "./format";
+import { DEFAULT_AI_MAX_TOKENS, MAX_AI_MAX_TOKENS } from "./types";
 
 const optionalUrl = z
   .string()
@@ -184,7 +185,7 @@ export const aiConfigUpdateSchema = z.object({
   clear_api_key: z.boolean().optional().default(false),
   system_prompt: z.string().max(4000).optional().nullable(),
   temperature: z.number().finite().min(0).max(2).default(0.4),
-  max_tokens: z.number().int().min(64).max(8192).default(1500),
+  max_tokens: z.number().int().min(64).max(MAX_AI_MAX_TOKENS).default(DEFAULT_AI_MAX_TOKENS),
   include_fleet_context: z.boolean().default(true),
 });
 

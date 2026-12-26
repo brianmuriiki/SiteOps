@@ -2,7 +2,9 @@ import { decryptSecret, encryptSecret, maskApiKey } from "./crypto";
 import { dbAll, dbGet, dbRun, getSettings, listProjectsWithMeta, listRenewals, mapCheckRow } from "./db";
 import {
   AI_PROVIDER_PRESETS,
+  DEFAULT_AI_MAX_TOKENS,
   daysUntilDate,
+  isSameAiTarget,
   monthlyCostForRenewal,
   type AiConfigPublic,
   type AiConversation,
@@ -35,12 +37,6 @@ function parseAiProvider(raw: unknown): AiProvider {
     : "openai";
 }
 
-function effectiveAiBaseUrl(provider: AiProvider, baseUrl: string | null): string {
-  return (baseUrl || AI_PROVIDER_PRESETS[provider].defaultBaseUrl)
-    .trim()
-    .replace(/\/+$/, "");
-}
-
 export async function getStoredAiConfig(): Promise<StoredAiConfig> {
   const row = await dbGet("SELECT * FROM ai_config WHERE id = 1");
 
@@ -52,7 +48,7 @@ export async function getStoredAiConfig(): Promise<StoredAiConfig> {
       api_key: null,
       system_prompt: null,
       temperature: 0.4,
-      max_tokens: 1500,
+      max_tokens: DEFAULT_AI_MAX_TOKENS,
       include_fleet_context: true,
       updated_at: null,
     };
@@ -70,7 +66,7 @@ export async function getStoredAiConfig(): Promise<StoredAiConfig> {
     api_key: apiKey,
     system_prompt: row.system_prompt ? String(row.system_prompt) : null,
     temperature: Number(row.temperature ?? 0.4),
-    max_tokens: Number(row.max_tokens ?? 1500),
+    max_tokens: Number(row.max_tokens ?? DEFAULT_AI_MAX_TOKENS),
     include_fleet_context: Boolean(row.include_fleet_context ?? 1),
     updated_at: row.updated_at ? String(row.updated_at) : null,
   };
@@ -107,14 +103,10 @@ export async function saveAiConfig(input: {
     "SELECT provider, base_url, api_key_encrypted FROM ai_config WHERE id = 1"
   );
 
-  const existingProvider = parseAiProvider(existingRow?.provider);
-  const existingBaseUrl = existingRow?.base_url
-    ? String(existingRow.base_url)
-    : null;
-  const targetChanged =
-    input.provider !== existingProvider ||
-    effectiveAiBaseUrl(input.provider, input.base_url) !==
-      effectiveAiBaseUrl(existingProvider, existingBaseUrl);
+  const targetChanged = !isSameAiTarget(input, {
+    provider: parseAiProvider(existingRow?.provider),
+    base_url: existingRow?.base_url ? String(existingRow.base_url) : null,
+  });
 
   let nextEncrypted: string | null = existingRow?.api_key_encrypted
     ? String(existingRow.api_key_encrypted)
@@ -280,6 +272,17 @@ function sanitizeErrorMessage(raw: string, apiKey: string | null): string {
   return msg.slice(0, 400);
 }
 
+function textOrThrow(text: string, hitTokenLimit: boolean, maxTokens: number): string {
+  if (!text && hitTokenLimit) {
+    throw new Error(
+      `The model used all ${maxTokens} tokens before it could answer. Raise Max Tokens in Settings → AI Assistant.`
+    );
+  }
+  return text || "(Empty response)";
+}
+
+// Temperature is only sent to custom endpoints: current OpenAI, Claude and Gemini models
+// have deprecated it, and many of them reject requests that set it.
 export async function callAiProvider(options: {
   config: StoredAiConfig;
   messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -321,7 +324,7 @@ export async function callAiProvider(options: {
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
-    options.timeoutMs ?? 45_000
+    options.timeoutMs ?? 55_000
   );
   const start = performance.now();
 
@@ -341,13 +344,13 @@ export async function callAiProvider(options: {
         body: JSON.stringify({
           model: config.model,
           max_tokens: maxTokens,
-          temperature: Math.min(1, Math.max(0, config.temperature)),
           system: systemText,
           messages: messages.map((m) => ({ role: m.role, content: m.content })),
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         content?: Array<{ type?: string; text?: string }>;
+        stop_reason?: string;
         error?: { message?: string };
         model?: string;
       };
@@ -365,7 +368,7 @@ export async function callAiProvider(options: {
         .join("\n")
         .trim();
       return {
-        text: text || "(Empty response)",
+        text: textOrThrow(text, json.stop_reason === "max_tokens", maxTokens),
         model: json.model || config.model,
         latencyMs: Math.round(performance.now() - start),
       };
@@ -389,15 +392,13 @@ export async function callAiProvider(options: {
             role: m.role === "assistant" ? "model" : "user",
             parts: [{ text: m.content }],
           })),
-          generationConfig: {
-            temperature: config.temperature,
-            maxOutputTokens: maxTokens,
-          },
+          generationConfig: { maxOutputTokens: maxTokens },
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         candidates?: Array<{
           content?: { parts?: Array<{ text?: string }> };
+          finishReason?: string;
         }>;
         error?: { message?: string };
       };
@@ -414,7 +415,11 @@ export async function callAiProvider(options: {
         .join("")
         .trim();
       return {
-        text: text || "(Empty response)",
+        text: textOrThrow(
+          text,
+          json.candidates?.[0]?.finishReason === "MAX_TOKENS",
+          maxTokens
+        ),
         model: config.model,
         latencyMs: Math.round(performance.now() - start),
       };
@@ -437,8 +442,9 @@ export async function callAiProvider(options: {
       headers,
       body: JSON.stringify({
         model: config.model,
-        temperature: config.temperature,
-        max_tokens: maxTokens,
+        ...(provider === "custom"
+          ? { temperature: config.temperature, max_tokens: maxTokens }
+          : { max_completion_tokens: maxTokens }),
         messages: [
           { role: "system", content: systemText },
           ...messages.map((m) => ({ role: m.role, content: m.content })),
@@ -446,7 +452,7 @@ export async function callAiProvider(options: {
       }),
     });
     const json = (await res.json().catch(() => ({}))) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
       error?: { message?: string };
       model?: string;
     };
@@ -458,7 +464,11 @@ export async function callAiProvider(options: {
         )
       );
     }
-    const text = json.choices?.[0]?.message?.content?.trim() || "(Empty response)";
+    const text = textOrThrow(
+      json.choices?.[0]?.message?.content?.trim() || "",
+      json.choices?.[0]?.finish_reason === "length",
+      maxTokens
+    );
     return {
       text,
       model: json.model || config.model,

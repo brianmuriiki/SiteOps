@@ -6,8 +6,10 @@ import { SiteOpsLogo } from "./SiteOpsLogo";
 
 export function LoginClient({
   ephemeralWarning = false,
+  sessionExpired = false,
 }: {
   ephemeralWarning?: boolean;
+  sessionExpired?: boolean;
 }) {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
@@ -65,6 +67,18 @@ export function LoginClient({
               }}
             >
               No shared database configured (<code className="font-mono">TURSO_DATABASE_URL</code>). On serverless hosts like Vercel, sessions and sites will not persist across instances until you add Turso credentials.
+            </div>
+          )}
+          {sessionExpired && !error && (
+            <div
+              className="rounded-md px-3 py-2 text-xs"
+              style={{
+                backgroundColor: "var(--warn-soft)",
+                color: "var(--warn-text)",
+                border: "1px solid var(--warn)",
+              }}
+            >
+              Your session has expired. Please sign in again.
             </div>
           )}
           {error && (

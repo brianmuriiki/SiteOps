@@ -32,6 +32,7 @@ import { UptimeStrip } from "./UptimeStrip";
 import { CostChart } from "./CostChart";
 import { ProjectModal } from "./ProjectModal";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import {
   billingCycleLabel,
   formatCurrency,
@@ -86,7 +87,7 @@ export function OverviewClient({ username }: { username: string }) {
 
   const loadSummary = useCallback(async () => {
     try {
-      const res = await fetch("/api/monitoring/summary", { cache: "no-store" });
+      const res = await apiFetch("/api/monitoring/summary", { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to load");
       const json = (await res.json()) as SummaryPayload;
       setData(json);
@@ -104,7 +105,7 @@ export function OverviewClient({ username }: { username: string }) {
   const handleCheckAll = async () => {
     setCheckingAll(true);
     try {
-      const res = await fetch("/api/checks/run-all", { method: "POST" });
+      const res = await apiFetch("/api/checks/run-all", { method: "POST" });
       const json = (await res.json()) as {
         checked: number;
         errors: Array<{ project_id: number; error: string }>;
@@ -126,7 +127,7 @@ export function OverviewClient({ username }: { username: string }) {
   const handleCheckOne = async (project: Project) => {
     setCheckingId(project.id);
     try {
-      const res = await fetch(`/api/projects/${project.id}/check`, {
+      const res = await apiFetch(`/api/projects/${project.id}/check`, {
         method: "POST",
       });
       const json = (await res.json()) as { error?: string; result?: { status: string; latency_ms: number | null } };
