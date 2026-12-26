@@ -296,7 +296,7 @@ export function OverviewClient({ username }: { username: string }) {
           icon={<Activity className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />}
         />
         <KpiCard
-          label="SSL ≤ 30d"
+          label={`SSL ≤ ${data?.settings.ssl_warn_days ?? 30}d`}
           value={kpis ? String(kpis.sslExpiringCount) : "—"}
           sub="Expiring soon"
           accent={kpis && kpis.sslExpiringCount > 0 ? "var(--warn-text)" : undefined}

@@ -124,9 +124,8 @@ export function SettingsClient({ username }: { username: string }) {
     }
   };
 
-  const runDemoAction = async (action: "seed" | "clear") => {
+  const handleClearData = async () => {
     if (
-      action === "clear" &&
       !confirm("This permanently deletes ALL projects, checks, and renewals. Continue?")
     ) {
       return;
@@ -134,23 +133,12 @@ export function SettingsClient({ username }: { username: string }) {
     const res = await fetch("/api/demo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action: "clear" }),
     });
-    const json = (await res.json()) as {
-      projectsAdded?: number;
-      renewalsAdded?: number;
-    };
     if (res.ok) {
-      if (action === "seed") {
-        toast(
-          json.projectsAdded
-            ? `Loaded ${json.projectsAdded} sample projects & ${json.renewalsAdded} renewals`
-            : "Projects already exist — clear data first to reload demo data",
-          "info"
-        );
-      } else {
-        toast("All projects, checks & renewals cleared", "success");
-      }
+      toast("All projects, checks & renewals cleared", "success");
+    } else {
+      toast("Could not clear data", "error");
     }
   };
 
@@ -439,14 +427,7 @@ export function SettingsClient({ username }: { username: string }) {
               >
                 <button
                   type="button"
-                  onClick={() => runDemoAction("seed")}
-                  className="btn-ghost rounded-md px-3 py-1.5 text-xs cursor-pointer"
-                >
-                  Load Sample Data
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runDemoAction("clear")}
+                  onClick={handleClearData}
                   className="btn-ghost inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs cursor-pointer"
                   style={{ color: "var(--down-text)" }}
                 >

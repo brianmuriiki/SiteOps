@@ -15,7 +15,7 @@ A compact, high-density monitoring dashboard built with **Next.js 16 (App Router
   - Strict URL protocol checks, cloud metadata IP blocking on health checks & redirects, and credential-redirect prevention in `/api/ai/test`.
   - Security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`, and conditional HSTS).
   - Restrictive SQLite permissions (`0700` directory, `0600` database files) and capped JSON import sizes.
-- **Backup & Restore**: Full JSON backup export/import, renewals CSV export, optional sample dataset loader, dark/light theme toggle, and `⌘K` Quick Jump command palette.
+- **Backup & Restore**: Full JSON backup export/import, renewals CSV export, dark/light theme toggle, and `⌘K` Quick Jump command palette.
 
 ## Getting Started
 
@@ -24,7 +24,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). On first launch, you'll be redirected to `/setup` to create your admin account (with an option to pre-load sample data).
+Open [http://localhost:3000](http://localhost:3000). On first launch, you'll be redirected to `/setup` to create your admin account.
 
 To configure the AI Assistant, go to **Settings → AI Assistant & API Keys**, choose a provider, paste your API key, click **Test Connection**, and save.
 

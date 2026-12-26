@@ -120,7 +120,6 @@ export const setupSchema = z.object({
     .string()
     .min(8, "Password must be at least 8 characters")
     .max(200),
-  loadDemo: z.boolean().optional().default(false),
 });
 
 export const loginSchema = z.object({
@@ -177,10 +176,14 @@ export const aiTestSchema = z.object({
     .string()
     .optional()
     .nullable()
-    .transform((v) => (v && v.trim() ? v.trim().replace(/\/+$/, "") : null))
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      if (v === null || !v.trim()) return null;
+      return v.trim().replace(/\/+$/, "");
+    })
     .refine(
       (val) => {
-        if (!val) return true;
+        if (val === undefined || val === null) return true;
         try {
           const u = new URL(val);
           return u.protocol === "http:" || u.protocol === "https:";

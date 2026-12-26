@@ -8,7 +8,6 @@ import {
 } from "@/lib/auth";
 import { dbGet, dbRun } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { seedDemoData } from "@/lib/seed";
 import { setupSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -48,7 +47,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { username, password, loadDemo } = parsed.data;
+  const { username, password } = parsed.data;
   const now = new Date().toISOString();
   const hash = await hashPasswordAsync(password);
 
@@ -76,10 +75,6 @@ export async function POST(request: Request) {
   }
 
   const userId = result.lastInsertRowid;
-
-  if (loadDemo) {
-    await seedDemoData();
-  }
 
   const { token, expiresAt } = await createSession(userId);
   const response = NextResponse.json(

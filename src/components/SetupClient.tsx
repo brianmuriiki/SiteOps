@@ -11,7 +11,6 @@ export function SetupClient({
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [loadDemo, setLoadDemo] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -32,7 +31,7 @@ export function SetupClient({
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password, loadDemo }),
+        body: JSON.stringify({ username, password }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -146,27 +145,6 @@ export function SetupClient({
               className="input-field w-full rounded-md px-3 py-2 text-xs"
               placeholder="Re-enter password"
             />
-          </label>
-
-          <label
-            className="flex items-start gap-2.5 rounded-lg p-3 cursor-pointer select-none"
-            style={{
-              backgroundColor: "var(--bg-elevated)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={loadDemo}
-              onChange={(e) => setLoadDemo(e.target.checked)}
-              className="mt-0.5"
-            />
-            <div className="text-[11px] leading-snug">
-              <div className="font-medium">Pre-load sample sites & renewals</div>
-              <div style={{ color: "var(--text-muted)" }}>
-                Populates 6 example websites/apps and 8 renewals so you can explore the layout immediately. You can clear them anytime in Settings.
-              </div>
-            </div>
           </label>
 
           <button

@@ -202,7 +202,7 @@ export function ProjectModal({ open, project, onClose, onSaved }: ProjectModalPr
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Acme Marketing Site"
+                placeholder="My Website"
                 className="input-field w-full rounded-md px-2.5 py-1.5 text-xs"
               />
             </label>
