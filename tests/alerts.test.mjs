@@ -134,6 +134,39 @@ test("a failed email is sent again on the next run", async () => {
   assert.equal(mails[1]?.subject, "Back up: Alpha");
 });
 
+test("the result of sending is reported after a check and in Settings", async () => {
+  const id = await addBrokenSite("Alpha");
+  const lastAlert = async () => (await api("GET", "/api/settings")).json.lastAlert;
+
+  mailStatus = 403;
+  const failed = await api("POST", `/api/projects/${id}/check`);
+  assert.equal(failed.status, 200, "a mail problem doesn't fail the check");
+  assert.match(failed.json.alerts.error, /quota reached/);
+  assert.match((await lastAlert()).error, /quota reached/);
+
+  mailStatus = 200;
+  const sent = await api("POST", "/api/checks/run-all", {});
+  assert.deepEqual(sent.json.alerts, { sent: 1, to: "me@example.com" });
+  const last = await lastAlert();
+  assert.equal(last.error, undefined);
+  assert.equal(last.subject, "Down: Alpha");
+});
+
+test("a missing Resend key is reported, and the alert stays pending", async () => {
+  const id = await addBrokenSite("Alpha");
+  const noKeyApp = await startApp(dataDir); // same database, no RESEND_API_KEY
+  try {
+    const res = await request(noKeyApp.baseUrl, "POST", `/api/projects/${id}/check`, {
+      cookie: api.cookie,
+    });
+    assert.match(res.json.alerts.error, /RESEND_API_KEY is not set/);
+  } finally {
+    await noKeyApp.stop();
+  }
+  await runChecks();
+  assert.equal(mails[0]?.subject, "Down: Alpha");
+});
+
 test("certificates and renewals are reported once per expiry date", async () => {
   const { id } = (await api("POST", "/api/projects", { name: "Shop" })).json.project;
   const setCertificate = (days) =>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isAlertEmailReady } from "@/lib/alerts";
+import { getLastAlert, isAlertEmailReady } from "@/lib/alerts";
 import { requireApiAuth } from "@/lib/auth";
 import { getSettings, updateSettings } from "@/lib/db";
 import { syncScheduler } from "@/lib/scheduler";
@@ -15,6 +15,7 @@ export async function GET() {
   return NextResponse.json({
     settings: await getSettings(),
     alertEmailReady: isAlertEmailReady(),
+    lastAlert: await getLastAlert(),
   });
 }
 

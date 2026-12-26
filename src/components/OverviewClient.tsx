@@ -43,6 +43,7 @@ import {
   formatUrlHost,
 } from "@/lib/format";
 import {
+  type AlertOutcome,
   daysUntilDate,
   type AppSettings,
   type CurrencyTotal,
@@ -73,7 +74,7 @@ interface SummaryPayload {
 }
 
 export function OverviewClient({ username }: { username: string }) {
-  const { toast } = useToast();
+  const { toast, toastAlerts } = useToast();
   const [data, setData] = useState<SummaryPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [checkingAll, setCheckingAll] = useState(false);
@@ -111,6 +112,7 @@ export function OverviewClient({ username }: { username: string }) {
       const json = (await res.json()) as {
         checked: number;
         errors: Array<{ project_id: number; error: string }>;
+        alerts?: AlertOutcome;
       };
       toast(
         `Checked ${json.checked} site${json.checked === 1 ? "" : "s"}${
@@ -118,6 +120,7 @@ export function OverviewClient({ username }: { username: string }) {
         }`,
         json.errors.length ? "info" : "success"
       );
+      toastAlerts(json.alerts);
       await loadSummary();
     } catch {
       toast("Health check sweep failed", "error");
@@ -132,7 +135,11 @@ export function OverviewClient({ username }: { username: string }) {
       const res = await apiFetch(`/api/projects/${project.id}/check`, {
         method: "POST",
       });
-      const json = (await res.json()) as { error?: string; result?: { status: string; latency_ms: number | null } };
+      const json = (await res.json()) as {
+        error?: string;
+        result?: { status: string; latency_ms: number | null };
+        alerts?: AlertOutcome;
+      };
       if (!res.ok) {
         toast(json.error || `Failed to check ${project.name}`, "error");
       } else {
@@ -142,6 +149,7 @@ export function OverviewClient({ username }: { username: string }) {
           )})`,
           json.result?.status === "down" ? "error" : "success"
         );
+        toastAlerts(json.alerts);
       }
       await loadSummary();
     } catch {

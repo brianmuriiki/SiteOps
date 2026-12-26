@@ -22,10 +22,10 @@ import { ProjectModal } from "./ProjectModal";
 import { useToast } from "./Toast";
 import { apiFetch } from "@/lib/api-client";
 import { formatCurrencyTotals, formatLatency, formatUrlHost } from "@/lib/format";
-import type { AppSettings, Project } from "@/lib/types";
+import type { AlertOutcome, AppSettings, Project } from "@/lib/types";
 
 export function ProjectsClient({ username }: { username: string }) {
-  const { toast } = useToast();
+  const { toast, toastAlerts } = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -83,8 +83,9 @@ export function ProjectsClient({ username }: { username: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(ids ? { projectIds: ids } : {}),
       });
-      const json = (await res.json()) as { checked: number };
+      const json = (await res.json()) as { checked: number; alerts?: AlertOutcome };
       toast(`Checked ${json.checked} project${json.checked === 1 ? "" : "s"}`, "success");
+      toastAlerts(json.alerts);
       setSelected(new Set());
       await load();
     } catch {
