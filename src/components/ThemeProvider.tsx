@@ -24,6 +24,27 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     if (attr === "light" || attr === "dark") {
       setThemeState(attr);
     }
+
+    let hasSavedTheme = false;
+    try {
+      const saved = localStorage.getItem("siteops-theme");
+      hasSavedTheme = saved === "light" || saved === "dark";
+    } catch {
+      // ignore storage failure
+    }
+    if (hasSavedTheme) return;
+
+    // First visit: respect the saved default theme from Settings.
+    fetch("/api/settings", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { settings?: { theme_default?: string } } | null) => {
+        const next = json?.settings?.theme_default;
+        if (next === "light" || next === "dark") {
+          setThemeState(next);
+          document.documentElement.setAttribute("data-theme", next);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const setTheme = (next: Theme) => {

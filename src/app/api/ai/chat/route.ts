@@ -32,6 +32,7 @@ export async function POST(request: Request) {
   const config = await getStoredAiConfig();
   const now = new Date().toISOString();
 
+  const isNewConversation = !parsed.data.conversation_id;
   let conversationId = parsed.data.conversation_id ?? null;
   if (conversationId) {
     const exists = await dbGet(
@@ -69,10 +70,15 @@ export async function POST(request: Request) {
       includeFleetContext: parsed.data.include_fleet_context,
     });
   } catch (err) {
+    if (isNewConversation) {
+      await dbRun("DELETE FROM ai_conversations WHERE id = ?", [
+        conversationId,
+      ]).catch(() => {});
+    }
     return NextResponse.json(
       {
         error: err instanceof Error ? err.message : "AI request failed",
-        conversation_id: conversationId,
+        conversation_id: isNewConversation ? null : conversationId,
       },
       { status: 400 }
     );

@@ -321,6 +321,7 @@ export function AiSettingsCard() {
             />
             <p className="text-[10px] mt-1" style={{ color: "var(--text-muted)" }}>
               Encrypted with AES-256-GCM in SQLite. Never sent back to the browser.
+              Changing provider or base URL clears an existing saved key unless you enter a new one.
             </p>
           </label>
 

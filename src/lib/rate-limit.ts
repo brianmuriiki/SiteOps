@@ -15,13 +15,21 @@ function getBuckets(): Map<string, Bucket> {
 }
 
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0].trim().slice(0, 64) || "unknown";
+  const trustProxy =
+    process.env.SITEOPS_TRUST_PROXY === "true" ||
+    Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+
+  if (trustProxy) {
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) {
+      return forwarded.split(",")[0].trim().slice(0, 64) || "unknown";
+    }
+    const realIp = request.headers.get("x-real-ip");
+    if (realIp) return realIp.trim().slice(0, 64) || "unknown";
   }
-  const realIp = request.headers.get("x-real-ip");
-  if (realIp) return realIp.trim().slice(0, 64) || "unknown";
-  return "local";
+
+  const host = request.headers.get("host")?.trim();
+  return host ? `host:${host.slice(0, 64)}` : "local";
 }
 
 export function checkRateLimit(

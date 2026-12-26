@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { Project, Renewal } from "@/lib/types";
-import { BILLING_CYCLES, RENEWAL_CATEGORIES } from "@/lib/format";
+import { BILLING_CYCLES, RENEWAL_CATEGORIES, toDateInputValue } from "@/lib/format";
 
 interface RenewalModalProps {
   open: boolean;
@@ -67,7 +67,7 @@ export function RenewalModal({
       setCostAmount("");
       setCurrency(defaultCurrency);
       setBillingCycle("monthly");
-      setNextRenewalDate(new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+      setNextRenewalDate(toDateInputValue(new Date(Date.now() + 30 * 86_400_000)));
       setAutoRenew(true);
       setStatus("active");
       setPortalUrl("");

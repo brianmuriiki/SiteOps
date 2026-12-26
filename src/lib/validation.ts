@@ -43,61 +43,86 @@ export const projectLinkSchema = z.object({
   sort_order: z.number().int().min(0).default(0),
 });
 
-export const projectCreateSchema = z.object({
+// Keep create defaults separate from the base schemas so partial update
+// schemas never inject defaults for omitted fields (which would wipe data).
+const projectBaseSchema = z.object({
   name: z.string().trim().min(1, "Project name is required").max(100),
-  type: z
-    .enum(["website", "web-app", "api", "mobile-app", "tool"])
-    .default("website"),
-  environment: z
-    .enum(["production", "staging", "development"])
-    .default("production"),
-  status_manual: z
-    .enum(["active", "maintenance", "archived"])
-    .default("active"),
+  type: z.enum(["website", "web-app", "api", "mobile-app", "tool"]),
+  environment: z.enum(["production", "staging", "development"]),
+  status_manual: z.enum(["active", "maintenance", "archived"]),
   primary_url: optionalUrl,
   health_url: optionalUrl,
   repo_url: optionalUrl,
   docs_url: optionalUrl,
   admin_url: optionalUrl,
-  tags: z
-    .array(z.string().trim().min(1).max(32))
-    .max(15)
-    .default([]),
+  tags: z.array(z.string().trim().min(1).max(32)).max(15),
   provider: z.string().trim().max(80).optional().nullable(),
   tech_stack: z.string().trim().max(120).optional().nullable(),
   description: z.string().trim().max(500).optional().nullable(),
   notes: z.string().trim().max(5000).optional().nullable(),
-  is_pinned: z.boolean().default(false),
-  check_enabled: z.boolean().default(true),
+  is_pinned: z.boolean(),
+  check_enabled: z.boolean(),
   expected_status: z.number().int().min(100).max(599).optional().nullable(),
   links: z.array(projectLinkSchema).max(30).optional(),
 });
 
-export const projectUpdateSchema = projectCreateSchema.partial();
+export const projectCreateSchema = projectBaseSchema.extend({
+  type: projectBaseSchema.shape.type.default("website"),
+  environment: projectBaseSchema.shape.environment.default("production"),
+  status_manual: projectBaseSchema.shape.status_manual.default("active"),
+  tags: projectBaseSchema.shape.tags.default([]),
+  is_pinned: projectBaseSchema.shape.is_pinned.default(false),
+  check_enabled: projectBaseSchema.shape.check_enabled.default(true),
+});
 
-export const renewalCreateSchema = z.object({
+export const projectUpdateSchema = projectBaseSchema.partial();
+
+function isValidDateOnly(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+const dateOnlyString = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
+  .refine(isValidDateOnly, "Enter a valid calendar date");
+
+const renewalBaseSchema = z.object({
   project_id: z.number().int().positive().optional().nullable(),
   title: z.string().trim().min(1, "Title is required").max(120),
-  category: z
-    .enum(["domain", "hosting", "database", "email", "ssl", "saas", "storage", "other"])
-    .default("hosting"),
+  category: z.enum(["domain", "hosting", "database", "email", "ssl", "saas", "storage", "other"]),
   provider: z.string().trim().max(80).optional().nullable(),
   account_label: z.string().trim().max(100).optional().nullable(),
   cost_amount: z.number().finite().min(0).max(1_000_000),
-  currency: z.string().trim().min(3).max(3).default("USD").transform((v) => v.toUpperCase()),
-  billing_cycle: z
-    .enum(["monthly", "quarterly", "yearly", "one-time"])
-    .default("yearly"),
-  next_renewal_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format"),
-  auto_renew: z.boolean().default(true),
-  status: z.enum(["active", "paused", "cancelled"]).default("active"),
+  currency: z.string().trim().min(3).max(3).transform((v) => v.toUpperCase()),
+  billing_cycle: z.enum(["monthly", "quarterly", "yearly", "one-time"]),
+  next_renewal_date: dateOnlyString,
+  auto_renew: z.boolean(),
+  status: z.enum(["active", "paused", "cancelled"]),
   portal_url: optionalUrl,
   notes: z.string().trim().max(2000).optional().nullable(),
 });
 
-export const renewalUpdateSchema = renewalCreateSchema.partial();
+export const renewalCreateSchema = renewalBaseSchema.extend({
+  category: renewalBaseSchema.shape.category.default("hosting"),
+  currency: renewalBaseSchema.shape.currency.default("USD"),
+  billing_cycle: renewalBaseSchema.shape.billing_cycle.default("yearly"),
+  auto_renew: renewalBaseSchema.shape.auto_renew.default(true),
+  status: renewalBaseSchema.shape.status.default("active"),
+});
+
+export const renewalUpdateSchema = renewalBaseSchema.partial();
 
 export const settingsUpdateSchema = z.object({
   check_interval_minutes: z.number().int().min(1).max(1440).optional(),

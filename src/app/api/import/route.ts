@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
-import { dbRun, ensureUniqueSlug, updateSettings } from "@/lib/db";
+import { dbGet, dbRun, ensureUniqueSlug, updateSettings } from "@/lib/db";
 import { slugify } from "@/lib/format";
 import {
   projectCreateSchema,
@@ -60,6 +60,10 @@ export async function POST(request: Request) {
   const idMap = new Map<number, number>();
   let projectsImported = 0;
   let renewalsImported = 0;
+  let projectsSkipped = 0;
+  let renewalsSkipped = 0;
+  let invalidProjects = 0;
+  let invalidRenewals = 0;
 
   if (body.settings && typeof body.settings === "object") {
     const parsedSettings = settingsUpdateSchema.safeParse(body.settings);
@@ -73,41 +77,82 @@ export async function POST(request: Request) {
       const oldId =
         raw && typeof raw === "object" && "id" in raw ? Number(raw.id) : NaN;
       const parsed = projectCreateSchema.safeParse(raw);
-      if (!parsed.success) continue;
+      if (!parsed.success) {
+        invalidProjects += 1;
+        continue;
+      }
       const p = parsed.data;
-      const slug = await ensureUniqueSlug(slugify(p.name));
-      const res = await dbRun(
-        `INSERT INTO projects (
-          name, slug, type, environment, status_manual,
-          primary_url, health_url, repo_url, docs_url, admin_url,
-          tags, provider, tech_stack, description, notes,
-          is_pinned, check_enabled, expected_status,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          p.name,
-          slug,
-          p.type,
-          p.environment,
-          p.status_manual,
-          p.primary_url ?? null,
-          p.health_url ?? null,
-          p.repo_url ?? null,
-          p.docs_url ?? null,
-          p.admin_url ?? null,
-          JSON.stringify(p.tags ?? []),
-          p.provider ?? null,
-          p.tech_stack ?? null,
-          p.description ?? null,
-          p.notes ?? null,
-          p.is_pinned ? 1 : 0,
-          p.check_enabled ? 1 : 0,
-          p.expected_status ?? null,
-          now,
-          now,
-        ]
-      );
-      const newId = res.lastInsertRowid;
+      const slug = slugify(p.name);
+      const existing = await dbGet("SELECT id FROM projects WHERE slug = ?", [slug]);
+      let newId: number;
+      if (existing) {
+        newId = Number(existing.id);
+        projectsSkipped += 1;
+        await dbRun(
+          `UPDATE projects SET
+            name = ?, type = ?, environment = ?, status_manual = ?,
+            primary_url = ?, health_url = ?, repo_url = ?, docs_url = ?, admin_url = ?,
+            tags = ?, provider = ?, tech_stack = ?, description = ?, notes = ?,
+            is_pinned = ?, check_enabled = ?, expected_status = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            p.name,
+            p.type,
+            p.environment,
+            p.status_manual,
+            p.primary_url ?? null,
+            p.health_url ?? null,
+            p.repo_url ?? null,
+            p.docs_url ?? null,
+            p.admin_url ?? null,
+            JSON.stringify(p.tags ?? []),
+            p.provider ?? null,
+            p.tech_stack ?? null,
+            p.description ?? null,
+            p.notes ?? null,
+            p.is_pinned ? 1 : 0,
+            p.check_enabled ? 1 : 0,
+            p.expected_status ?? null,
+            now,
+            newId,
+          ]
+        );
+        await dbRun("DELETE FROM project_links WHERE project_id = ?", [newId]);
+      } else {
+        const uniqueSlug = await ensureUniqueSlug(slug);
+        const res = await dbRun(
+          `INSERT INTO projects (
+            name, slug, type, environment, status_manual,
+            primary_url, health_url, repo_url, docs_url, admin_url,
+            tags, provider, tech_stack, description, notes,
+            is_pinned, check_enabled, expected_status,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            p.name,
+            uniqueSlug,
+            p.type,
+            p.environment,
+            p.status_manual,
+            p.primary_url ?? null,
+            p.health_url ?? null,
+            p.repo_url ?? null,
+            p.docs_url ?? null,
+            p.admin_url ?? null,
+            JSON.stringify(p.tags ?? []),
+            p.provider ?? null,
+            p.tech_stack ?? null,
+            p.description ?? null,
+            p.notes ?? null,
+            p.is_pinned ? 1 : 0,
+            p.check_enabled ? 1 : 0,
+            p.expected_status ?? null,
+            now,
+            now,
+          ]
+        );
+        newId = res.lastInsertRowid;
+      }
       if (Number.isInteger(oldId) && oldId > 0) {
         idMap.set(oldId, newId);
       }
@@ -127,13 +172,50 @@ export async function POST(request: Request) {
   if (Array.isArray(body.renewals)) {
     for (const raw of body.renewals) {
       const parsed = renewalCreateSchema.safeParse(raw);
-      if (!parsed.success) continue;
+      if (!parsed.success) {
+        invalidRenewals += 1;
+        continue;
+      }
       const r = parsed.data;
       const mappedProjectId =
         r.project_id && idMap.has(r.project_id)
           ? idMap.get(r.project_id) ?? null
           : null;
-      await dbRun(
+      const existing = await dbGet(
+        `SELECT id FROM renewals
+         WHERE title = ? AND category = ? AND billing_cycle = ?
+           AND next_renewal_date = ? AND cost_amount = ?
+           AND project_id IS ?`,
+        [
+          r.title,
+          r.category,
+          r.billing_cycle,
+          r.next_renewal_date,
+          r.cost_amount,
+          mappedProjectId,
+        ]
+      );
+      if (existing) {
+        renewalsSkipped += 1;
+        await dbRun(
+          `UPDATE renewals SET
+            provider = ?, account_label = ?, currency = ?, auto_renew = ?, status = ?,
+            portal_url = ?, notes = ?, updated_at = ?
+           WHERE id = ?`,
+          [
+            r.provider ?? null,
+            r.account_label ?? null,
+            r.currency,
+            r.auto_renew ? 1 : 0,
+            r.status,
+            r.portal_url ?? null,
+            r.notes ?? null,
+            now,
+            Number(existing.id),
+          ]
+        );
+      } else {
+        await dbRun(
         `INSERT INTO renewals (
           project_id, title, category, provider, account_label,
           cost_amount, currency, billing_cycle, next_renewal_date,
@@ -156,7 +238,8 @@ export async function POST(request: Request) {
           now,
           now,
         ]
-      );
+        );
+      }
       renewalsImported += 1;
     }
   }
@@ -165,5 +248,9 @@ export async function POST(request: Request) {
     ok: true,
     projectsImported,
     renewalsImported,
+    projectsSkipped,
+    renewalsSkipped,
+    invalidProjects,
+    invalidRenewals,
   });
 }
