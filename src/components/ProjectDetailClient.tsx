@@ -39,6 +39,7 @@ import {
 import {
   daysUntilDate,
   monthlyCostForRenewal,
+  type AppSettings,
   type HealthCheck,
   type Project,
   type Renewal,
@@ -61,6 +62,7 @@ export function ProjectDetailClient({
   const { toast } = useToast();
   const [data, setData] = useState<DetailResponse | null>(null);
   const [allProjects, setAllProjects] = useState<Project[]>([]);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
@@ -70,9 +72,10 @@ export function ProjectDetailClient({
 
   const load = useCallback(async () => {
     try {
-      const [detailRes, listRes] = await Promise.all([
+      const [detailRes, listRes, setRes] = await Promise.all([
         fetch(`/api/projects/${projectId}?range=${range}`, { cache: "no-store" }),
         fetch("/api/projects", { cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
       ]);
       if (detailRes.status === 404) {
         toast("Project not found", "error");
@@ -81,8 +84,10 @@ export function ProjectDetailClient({
       }
       const detailJson = (await detailRes.json()) as DetailResponse;
       const listJson = (await listRes.json()) as { projects?: Project[] };
+      const setJson = (await setRes.json()) as { settings?: AppSettings };
       setData(detailJson);
       setAllProjects(listJson.projects ?? []);
+      if (setJson.settings) setSettings(setJson.settings);
     } catch {
       toast("Failed to load project details", "error");
     } finally {
@@ -280,7 +285,9 @@ export function ProjectDetailClient({
                   Monthly Cost
                 </div>
                 <div className="text-sm font-semibold">
-                  {monthlyTotal > 0 ? formatCurrency(monthlyTotal) : "—"}
+                  {monthlyTotal > 0
+                    ? formatCurrency(monthlyTotal, settings?.currency || "USD")
+                    : "—"}
                 </div>
               </div>
             </div>
@@ -343,7 +350,10 @@ export function ProjectDetailClient({
               </div>
               <div className="p-3.5 space-y-2.5 text-xs flex-1">
                 <InfoRow label="SSL Status">
-                  <SslBadge daysLeft={p.ssl_days_left} />
+                  <SslBadge
+                    daysLeft={p.ssl_days_left}
+                    warnDays={settings?.ssl_warn_days ?? 30}
+                  />
                 </InfoRow>
                 <InfoRow label="Issuer">
                   <span className="font-mono text-[11px]">{p.ssl_issuer || "—"}</span>
@@ -421,7 +431,10 @@ export function ProjectDetailClient({
                           {formatCurrency(r.cost_amount, r.currency)}
                           {billingCycleLabel(r.billing_cycle)}
                         </span>
-                        <RenewalUrgencyBadge days={daysUntilDate(r.next_renewal_date)} />
+                        <RenewalUrgencyBadge
+                          days={daysUntilDate(r.next_renewal_date)}
+                          warnDays={settings?.renewal_warn_days ?? 30}
+                        />
                         <button
                           type="button"
                           onClick={() => {
@@ -555,6 +568,7 @@ export function ProjectDetailClient({
         renewal={editingRenewal}
         projects={allProjects}
         defaultProjectId={projectId}
+        defaultCurrency={settings?.currency || "USD"}
         onClose={() => setRenewalOpen(false)}
         onSaved={() => {
           toast(editingRenewal ? "Renewal updated" : "Renewal added", "success");

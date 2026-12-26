@@ -68,7 +68,7 @@ export function AiDrawer({
         body: JSON.stringify({
           conversation_id: conversationId,
           message: content,
-          include_fleet_context: true,
+          include_fleet_context: config?.include_fleet_context ?? true,
         }),
       });
       const json = (await res.json()) as {

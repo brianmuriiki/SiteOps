@@ -20,11 +20,12 @@ import { EnvBadge, SslBadge, StatusPill, TypeBadge } from "./StatusBadge";
 import { ProjectModal } from "./ProjectModal";
 import { useToast } from "./Toast";
 import { formatCurrency, formatLatency, formatUrlHost } from "@/lib/format";
-import type { Project } from "@/lib/types";
+import type { AppSettings, Project } from "@/lib/types";
 
 export function ProjectsClient({ username }: { username: string }) {
   const { toast } = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<"grid" | "table">("grid");
   const [query, setQuery] = useState("");
@@ -37,9 +38,14 @@ export function ProjectsClient({ username }: { username: string }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/projects", { cache: "no-store" });
-      const json = (await res.json()) as { projects?: Project[] };
-      setProjects(json.projects ?? []);
+      const [projRes, setRes] = await Promise.all([
+        fetch("/api/projects", { cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
+      ]);
+      const projJson = (await projRes.json()) as { projects?: Project[] };
+      const setJson = (await setRes.json()) as { settings?: AppSettings };
+      setProjects(projJson.projects ?? []);
+      if (setJson.settings) setSettings(setJson.settings);
     } catch {
       toast("Failed to load projects", "error");
     } finally {
@@ -286,7 +292,12 @@ export function ProjectsClient({ username }: { username: string }) {
                       {p.provider}
                     </span>
                   )}
-                  {p.ssl_days_left !== null && <SslBadge daysLeft={p.ssl_days_left} />}
+                  {p.ssl_days_left !== null && (
+                    <SslBadge
+                      daysLeft={p.ssl_days_left}
+                      warnDays={settings?.ssl_warn_days ?? 30}
+                    />
+                  )}
                 </div>
 
                 {p.primary_url && (
@@ -446,7 +457,7 @@ export function ProjectsClient({ username }: { username: string }) {
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[11px] tabular-nums">
                       {p.monthly_cost && p.monthly_cost > 0
-                        ? formatCurrency(p.monthly_cost)
+                        ? formatCurrency(p.monthly_cost, settings?.currency || "USD")
                         : "—"}
                     </td>
                     <td className="py-2 pl-2 pr-3 text-right whitespace-nowrap">
