@@ -183,7 +183,7 @@ export function SettingsClient({ username }: { username: string }) {
               <div>
                 <div className="font-medium">Background Auto-Checks</div>
                 <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Automatically ping enabled sites while server is running
+                  Automatically check enabled sites. On Vercel this needs a scheduled job (see README).
                 </div>
               </div>
               <input

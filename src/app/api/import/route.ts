@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
-import { dbGet, dbRun, ensureUniqueSlug, updateSettings } from "@/lib/db";
+import { dbAll, dbGet, dbRun, ensureUniqueSlug, updateSettings } from "@/lib/db";
 import { slugify } from "@/lib/format";
 import {
   projectCreateSchema,
@@ -58,6 +58,9 @@ export async function POST(request: Request) {
 
   const now = new Date().toISOString();
   const idMap = new Map<number, number>();
+  // Each existing record can match only one imported row, so similar rows stay separate
+  const matchedProjectIds = new Set<number>();
+  const matchedRenewalIds = new Set<number>();
   let projectsImported = 0;
   let renewalsImported = 0;
   let projectsSkipped = 0;
@@ -82,10 +85,12 @@ export async function POST(request: Request) {
         continue;
       }
       const p = parsed.data;
-      const slug = slugify(p.name);
+      // Names can repeat, but the exported slug is unique per project
+      const rawSlug = (raw as { slug?: unknown }).slug;
+      const slug = slugify(typeof rawSlug === "string" && rawSlug ? rawSlug : p.name);
       const existing = await dbGet("SELECT id FROM projects WHERE slug = ?", [slug]);
       let newId: number;
-      if (existing) {
+      if (existing && !matchedProjectIds.has(Number(existing.id))) {
         newId = Number(existing.id);
         projectsSkipped += 1;
         await dbRun(
@@ -153,6 +158,7 @@ export async function POST(request: Request) {
         );
         newId = res.lastInsertRowid;
       }
+      matchedProjectIds.add(newId);
       if (Number.isInteger(oldId) && oldId > 0) {
         idMap.set(oldId, newId);
       }
@@ -181,7 +187,7 @@ export async function POST(request: Request) {
         r.project_id && idMap.has(r.project_id)
           ? idMap.get(r.project_id) ?? null
           : null;
-      const existing = await dbGet(
+      const candidates = await dbAll(
         `SELECT id FROM renewals
          WHERE title = ? AND category = ? AND billing_cycle = ?
            AND next_renewal_date = ? AND cost_amount = ?
@@ -195,7 +201,9 @@ export async function POST(request: Request) {
           mappedProjectId,
         ]
       );
+      const existing = candidates.find((c) => !matchedRenewalIds.has(Number(c.id)));
       if (existing) {
+        matchedRenewalIds.add(Number(existing.id));
         renewalsSkipped += 1;
         await dbRun(
           `UPDATE renewals SET
@@ -215,7 +223,7 @@ export async function POST(request: Request) {
           ]
         );
       } else {
-        await dbRun(
+        const inserted = await dbRun(
         `INSERT INTO renewals (
           project_id, title, category, provider, account_label,
           cost_amount, currency, billing_cycle, next_renewal_date,
@@ -239,6 +247,7 @@ export async function POST(request: Request) {
           now,
         ]
         );
+        matchedRenewalIds.add(inserted.lastInsertRowid);
       }
       renewalsImported += 1;
     }

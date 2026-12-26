@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 import {
   PASSWORD,
@@ -10,6 +12,8 @@ import {
   startStub,
 } from "./helpers.mjs";
 
+const CRON_SECRET = "test-cron-secret";
+
 let app;
 let api;
 let dataDir;
@@ -17,7 +21,10 @@ let dataDir;
 before(async () => {
   dataDir = makeDataDir();
   // Trusting the proxy header lets the login tests act as many different clients
-  app = await startApp(dataDir, { SITEOPS_TRUST_PROXY: "true" });
+  app = await startApp(dataDir, {
+    SITEOPS_TRUST_PROXY: "true",
+    CRON_SECRET,
+  });
   api = await setupAdmin(app.baseUrl);
 });
 
@@ -283,6 +290,119 @@ describe("health check targets", () => {
       assert.match(res.json.error, /Blocked/);
     });
   }
+});
+
+describe("backup restore", () => {
+  const byName = (list, key, name) => list.filter((x) => x[key] === name);
+  const restore = async () => {
+    const projects = byName((await api("GET", "/api/projects")).json.projects, "name", "Shop");
+    const renewals = byName((await api("GET", "/api/renewals")).json.renewals, "title", "Seat");
+    return { projects, renewals };
+  };
+
+  test("keeps records that look alike, and adds nothing when repeated", async () => {
+    const ids = [];
+    for (const environment of ["production", "staging"]) {
+      const res = await api("POST", "/api/projects", { name: "Shop", environment });
+      ids.push(res.json.project.id);
+    }
+    const seat = { title: "Seat", cost_amount: 5, next_renewal_date: "2030-01-10" };
+    for (const notes of ["first", "second"]) {
+      await api("POST", "/api/renewals", { ...seat, project_id: ids[1], notes });
+    }
+    const backup = (await api("GET", "/api/export")).json;
+    for (const id of ids) await api("DELETE", `/api/projects/${id}`);
+    for (const r of (await restore()).renewals) await api("DELETE", `/api/renewals/${r.id}`);
+
+    for (const attempt of ["restore", "repeat"]) {
+      assert.equal((await api("POST", "/api/import", backup)).status, 200);
+      const { projects, renewals } = await restore();
+      assert.deepEqual(projects.map((p) => p.environment).sort(), ["production", "staging"], attempt);
+      assert.deepEqual(renewals.map((r) => r.notes).sort(), ["first", "second"], attempt);
+      const staging = projects.find((p) => p.environment === "staging");
+      assert.ok(renewals.every((r) => r.project_id === staging.id), attempt);
+    }
+  });
+});
+
+test("costs in different currencies are not added together", async () => {
+  const project = (await api("POST", "/api/projects", { name: "Costs" })).json.project;
+  const renewal = { project_id: project.id, billing_cycle: "monthly", next_renewal_date: "2030-01-10" };
+  await api("POST", "/api/renewals", { ...renewal, title: "A", cost_amount: 10, currency: "CHF" });
+  await api("POST", "/api/renewals", { ...renewal, title: "B", cost_amount: 20, currency: "CHF" });
+  await api("POST", "/api/renewals", { ...renewal, title: "C", cost_amount: 15000, currency: "JPY" });
+  const expected = [
+    { currency: "CHF", monthly: 30 },
+    { currency: "JPY", monthly: 15000 },
+  ];
+  const summary = (await api("GET", "/api/monitoring/summary")).json;
+  assert.deepEqual(summary.projects.find((p) => p.id === project.id).monthly_costs, expected);
+  for (const total of expected) {
+    assert.deepEqual(
+      summary.kpis.monthlyCosts.find((t) => t.currency === total.currency),
+      total
+    );
+  }
+});
+
+test("latency history covers the whole period", async () => {
+  const { id } = (await api("POST", "/api/projects", { name: "History" })).json.project;
+  const db = new DatabaseSync(path.join(dataDir, "siteops.db"));
+  db.exec("PRAGMA busy_timeout = 5000; BEGIN");
+  const insert = db.prepare(
+    "INSERT INTO health_checks (project_id, checked_at, status, latency_ms) VALUES (?, ?, 'up', 50)"
+  );
+  const fiveMinutes = 300_000;
+  for (let i = 1; i < 30 * 288; i++) {
+    insert.run(id, new Date(Date.now() - i * fiveMinutes).toISOString());
+  }
+  db.exec("COMMIT");
+  db.close();
+
+  for (const [range, hours] of [["24h", 24], ["7d", 168], ["30d", 720]]) {
+    const { latencyHistory } = (await api("GET", `/api/projects/${id}?range=${range}`)).json;
+    const covered = (Date.now() - new Date(latencyHistory[0].checked_at)) / 3_600_000;
+    assert.ok(covered > hours * 0.98, `${range} covers only ${covered.toFixed(1)}h`);
+    assert.ok(latencyHistory.length > 150 && latencyHistory.length <= 201, `${latencyHistory.length} points`);
+    assert.equal(latencyHistory[0].latency_ms, 50);
+  }
+});
+
+describe("scheduled checks", () => {
+  const run = (secret) =>
+    request(app.baseUrl, "GET", "/api/cron/checks", {
+      headers: secret === undefined ? {} : { authorization: `Bearer ${secret}` },
+    });
+
+  test("need the secret", async () => {
+    for (const secret of [undefined, "", "wrong"]) assert.equal((await run(secret)).status, 401);
+  });
+
+  test("follow the settings, and check only what is due", async () => {
+    // The name never resolves, so the check fails without leaving this machine
+    const created = await api("POST", "/api/projects", {
+      name: "Scheduled",
+      primary_url: "http://siteops-test.invalid/",
+    });
+    const project = async () =>
+      (await api("GET", `/api/projects/${created.json.project.id}`)).json.project;
+
+    await api("PATCH", "/api/settings", { auto_check_enabled: false });
+    assert.equal((await run(CRON_SECRET)).json.checked, 0);
+    assert.equal((await project()).last_checked_at, null);
+
+    await api("PATCH", "/api/settings", { auto_check_enabled: true, check_interval_minutes: 60 });
+    const first = await run(CRON_SECRET);
+    assert.equal(first.status, 200);
+    assert.equal(first.json.remaining, 0);
+    const checked = await project();
+    assert.equal(checked.last_status, "down");
+    assert.match(checked.last_error, /Domain name not found|DNS lookup failed/);
+
+    await run(CRON_SECRET);
+    assert.equal((await project()).last_checked_at, checked.last_checked_at);
+    await api("PATCH", "/api/settings", { auto_check_enabled: false });
+  });
 });
 
 describe("login", () => {

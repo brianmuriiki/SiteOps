@@ -33,6 +33,11 @@ export interface ProjectLink {
   sort_order: number;
 }
 
+export interface CurrencyTotal {
+  currency: string;
+  monthly: number;
+}
+
 export interface Project {
   id: number;
   name: string;
@@ -67,7 +72,7 @@ export interface Project {
   updated_at: string;
   links?: ProjectLink[];
   recent_checks?: HealthCheckPoint[];
-  monthly_cost?: number;
+  monthly_costs?: CurrencyTotal[];
 }
 
 export interface HealthCheck {
@@ -229,6 +234,27 @@ export function monthlyCostForRenewal(
     case "one-time":
       return 0;
   }
+}
+
+/** Monthly totals per currency: amounts in different currencies can't be added together. */
+export function monthlyCostsByCurrency(
+  renewals: Array<Pick<Renewal, "cost_amount" | "billing_cycle" | "status" | "currency">>
+): CurrencyTotal[] {
+  const totals = new Map<string, number>();
+  for (const r of renewals) {
+    const monthly = monthlyCostForRenewal(r.cost_amount, r.billing_cycle, r.status);
+    if (monthly > 0) totals.set(r.currency, (totals.get(r.currency) ?? 0) + monthly);
+  }
+  return Array.from(totals, ([currency, monthly]) => ({
+    currency,
+    monthly: Number(monthly.toFixed(2)),
+  })).sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+/** Charts can only show one currency: the preferred one, unless nothing is billed in it. */
+export function pickChartCurrency(totals: CurrencyTotal[], preferred: string): string {
+  if (totals.length === 0 || totals.some((t) => t.currency === preferred)) return preferred;
+  return totals[0].currency;
 }
 
 export function daysUntilDate(isoDate: string | null | undefined): number | null {

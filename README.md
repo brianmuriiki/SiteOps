@@ -47,8 +47,18 @@ A [vercel.json](./vercel.json) is included. SiteOps uses `@libsql/client`, which
    - `SITEOPS_COOKIE_SECURE=true` — enforces `Secure` session cookies and HSTS
    - `SITEOPS_ENCRYPTION_KEY` — persistent random secret for encrypting stored AI API keys
    - `ADMIN_USERNAME` / `ADMIN_PASSWORD` — optional auto-seed credentials on first deploy
+   - `CRON_SECRET` — random secret (letters and numbers, 16+ characters) that allows scheduled health checks
 
 > Without `TURSO_DATABASE_URL`, serverless hosts like Vercel fall back to ephemeral `/tmp/siteops/siteops.db`, which is **not** shared across serverless instances and will lose sessions/data on cold starts.
+
+### Automatic checks on Vercel
+
+Vercel has no background process, so health checks run when `/api/cron/checks` is called:
+
+1. Set `CRON_SECRET` (above) and redeploy.
+2. Turn on **Settings → Background Auto-Checks**.
+
+`vercel.json` calls it once a day, the most Vercel's Hobby plan allows. To check more often, either change the `schedule` there (Pro plan), or have any scheduling service send a `GET` request to `https://<your-app>/api/cron/checks` with the header `Authorization: Bearer <CRON_SECRET>`. Each call only checks sites that are due according to the interval in Settings.
 
 ## Optional Environment Variables
 

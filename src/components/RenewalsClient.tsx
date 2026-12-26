@@ -19,12 +19,15 @@ import { apiFetch } from "@/lib/api-client";
 import {
   billingCycleLabel,
   formatCurrency,
+  formatCurrencyTotals,
   formatShortDate,
   RENEWAL_CATEGORIES,
 } from "@/lib/format";
 import {
   daysUntilDate,
   monthlyCostForRenewal,
+  monthlyCostsByCurrency,
+  pickChartCurrency,
   type AppSettings,
   type Project,
   type Renewal,
@@ -85,10 +88,8 @@ export function RenewalsClient({ username }: { username: string }) {
 
   const stats = useMemo(() => {
     const active = renewals.filter((r) => r.status === "active");
-    const monthly = active.reduce(
-      (s, r) => s + monthlyCostForRenewal(r.cost_amount, r.billing_cycle, r.status),
-      0
-    );
+    const monthlyCosts = monthlyCostsByCurrency(active);
+    const chartCurrency = pickChartCurrency(monthlyCosts, currency);
     const dueSoon = active.filter((r) => {
       const d = daysUntilDate(r.next_renewal_date);
       return d !== null && d <= warnDays;
@@ -97,6 +98,7 @@ export function RenewalsClient({ username }: { username: string }) {
 
     const byCategory = new Map<string, number>();
     for (const r of active) {
+      if (r.currency !== chartCurrency) continue;
       const m = monthlyCostForRenewal(r.cost_amount, r.billing_cycle, r.status);
       if (m > 0) byCategory.set(r.category, (byCategory.get(r.category) ?? 0) + m);
     }
@@ -104,8 +106,8 @@ export function RenewalsClient({ username }: { username: string }) {
       .map(([cat, m]) => ({ label: cat.toUpperCase(), monthly: Number(m.toFixed(2)) }))
       .sort((a, b) => b.monthly - a.monthly);
 
-    return { monthly, annual: monthly * 12, dueSoon, manualCount, chartData };
-  }, [renewals, warnDays]);
+    return { monthlyCosts, chartCurrency, dueSoon, manualCount, chartData };
+  }, [renewals, warnDays, currency]);
 
   const handleDelete = async (r: Renewal) => {
     if (!confirm(`Delete "${r.title}"?`)) return;
@@ -149,12 +151,12 @@ export function RenewalsClient({ username }: { username: string }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-4">
         <SummaryCard
           label="Monthly Normalized"
-          value={formatCurrency(stats.monthly, currency)}
+          value={formatCurrencyTotals(stats.monthlyCosts, currency)}
           sub="Active recurring subscriptions"
         />
         <SummaryCard
           label="Annual Projection"
-          value={formatCurrency(stats.annual, currency)}
+          value={formatCurrencyTotals(stats.monthlyCosts, currency, 12)}
           sub="12-month run rate"
         />
         <SummaryCard
@@ -369,7 +371,12 @@ export function RenewalsClient({ username }: { username: string }) {
             </h2>
           </div>
           <div className="p-3">
-            <CostChart data={stats.chartData} currency={currency} height={240} />
+            <CostChart data={stats.chartData} currency={stats.chartCurrency} height={240} />
+            {stats.monthlyCosts.length > 1 && (
+              <p className="text-[10px] mt-1" style={{ color: "var(--text-muted)" }}>
+                Chart shows {stats.chartCurrency} costs only
+              </p>
+            )}
           </div>
         </section>
       </div>

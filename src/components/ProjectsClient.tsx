@@ -21,7 +21,7 @@ import { EnvBadge, SslBadge, StatusPill, TypeBadge } from "./StatusBadge";
 import { ProjectModal } from "./ProjectModal";
 import { useToast } from "./Toast";
 import { apiFetch } from "@/lib/api-client";
-import { formatCurrency, formatLatency, formatUrlHost } from "@/lib/format";
+import { formatCurrencyTotals, formatLatency, formatUrlHost } from "@/lib/format";
 import type { AppSettings, Project } from "@/lib/types";
 
 export function ProjectsClient({ username }: { username: string }) {
@@ -461,8 +461,8 @@ export function ProjectsClient({ username }: { username: string }) {
                       {formatLatency(p.last_latency_ms)}
                     </td>
                     <td className="py-2 px-2 text-right font-mono text-[11px] tabular-nums">
-                      {p.monthly_cost && p.monthly_cost > 0
-                        ? formatCurrency(p.monthly_cost, settings?.currency || "USD")
+                      {p.monthly_costs?.length
+                        ? formatCurrencyTotals(p.monthly_costs, settings?.currency || "USD")
                         : "—"}
                     </td>
                     <td className="py-2 pl-2 pr-3 text-right whitespace-nowrap">

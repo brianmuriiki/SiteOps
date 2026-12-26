@@ -42,6 +42,7 @@ export async function startApp(dataDir, extraEnv = {}) {
     "LIBSQL_URL",
     "LIBSQL_AUTH_TOKEN",
     "ADMIN_USERNAME",
+    "CRON_SECRET",
     "ADMIN_PASSWORD",
     "SITEOPS_ENCRYPTION_KEY",
     "SITEOPS_COOKIE_SECURE",
