@@ -23,6 +23,7 @@ import {
 import { useTheme } from "./ThemeProvider";
 import { StatusDot } from "./StatusBadge";
 import { AiDrawer } from "./AiDrawer";
+import { SiteOpsLogo } from "./SiteOpsLogo";
 import type { Project } from "@/lib/types";
 import { formatUrlHost } from "@/lib/format";
 
@@ -112,12 +113,7 @@ export function AppShell({
         className="flex items-center gap-2.5 px-3.5 h-12 border-b shrink-0"
         style={{ borderColor: "var(--border-subtle)" }}
       >
-        <div
-          className="h-6 w-6 rounded-md flex items-center justify-center font-mono text-[11px] font-bold"
-          style={{ backgroundColor: "var(--accent)", color: "#08101a" }}
-        >
-          SO
-        </div>
+        <SiteOpsLogo size={26} className="shrink-0" />
         <div className="min-w-0">
           <div className="text-[13px] font-semibold leading-none tracking-tight">
             SiteOps

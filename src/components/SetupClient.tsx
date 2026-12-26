@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { ShieldCheck, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { SiteOpsLogo } from "./SiteOpsLogo";
 
 export function SetupClient({
   ephemeralWarning = false,
@@ -53,12 +54,7 @@ export function SetupClient({
     >
       <div className="w-full max-w-md surface-card rounded-xl p-6 shadow-2xl">
         <div className="flex items-center gap-3 mb-5">
-          <div
-            className="h-9 w-9 rounded-lg flex items-center justify-center"
-            style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
-          >
-            <ShieldCheck className="h-5 w-5" />
-          </div>
+          <SiteOpsLogo size={36} className="shrink-0" />
           <div>
             <h1 className="text-base font-semibold leading-tight">
               Initialize SiteOps

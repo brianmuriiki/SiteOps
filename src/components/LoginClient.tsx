@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Lock, ArrowRight } from "lucide-react";
+import { SiteOpsLogo } from "./SiteOpsLogo";
 
 export function LoginClient({
   ephemeralWarning = false,
@@ -43,13 +44,8 @@ export function LoginClient({
       style={{ backgroundColor: "var(--bg-canvas)" }}
     >
       <div className="w-full max-w-sm surface-card rounded-xl p-6 shadow-2xl">
-        <div className="flex items-center gap-2.5 mb-5">
-          <div
-            className="h-8 w-8 rounded-lg flex items-center justify-center font-mono text-xs font-bold"
-            style={{ backgroundColor: "var(--accent)", color: "#08101a" }}
-          >
-            SO
-          </div>
+        <div className="flex items-center gap-3 mb-5">
+          <SiteOpsLogo size={34} className="shrink-0" />
           <div>
             <h1 className="text-base font-semibold leading-tight">SiteOps</h1>
             <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>

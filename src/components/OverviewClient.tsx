@@ -411,7 +411,7 @@ export function OverviewClient({ username }: { username: string }) {
                 <th className="py-2 px-2 text-right w-16 hidden sm:table-cell">SSL</th>
                 <th className="py-2 px-2 text-right w-20 hidden xl:table-cell">Cost/mo</th>
                 <th className="py-2 px-2 text-right w-20 hidden sm:table-cell">Checked</th>
-                <th className="py-2 pl-2 pr-3 text-right w-20">Actions</th>
+                <th className="py-2 pl-2 pr-3 text-right w-40">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y text-xs" style={{ borderColor: "var(--border-subtle)" }}>
@@ -608,12 +608,13 @@ export function OverviewClient({ username }: { username: string }) {
                         </button>
                         <Link
                           href={`/projects/${p.id}`}
-                          className="p-1 rounded hover:opacity-80"
+                          className="btn-ghost inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium ml-0.5"
                           style={{ color: "var(--accent-text)" }}
-                          title="View details"
-                          aria-label={`Open ${p.name} details`}
+                          title="Open project details & analytics"
+                          aria-label={`Open ${p.name} view`}
                         >
-                          <ArrowUpRight className="h-3.5 w-3.5" />
+                          <span>Open View</span>
+                          <ArrowUpRight className="h-3 w-3" />
                         </Link>
                       </div>
                     </td>

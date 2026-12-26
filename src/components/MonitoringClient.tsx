@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, RefreshCw, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, RefreshCw, ShieldAlert } from "lucide-react";
 import { AppShell } from "./AppShell";
 import { SslBadge, StatusPill } from "./StatusBadge";
 import { UptimeStrip } from "./UptimeStrip";
@@ -250,6 +250,14 @@ export function MonitoringClient({ username }: { username: string }) {
                     <span className="font-mono text-[11px] tabular-nums w-16 text-right" style={{ color: "var(--text-muted)" }}>
                       {formatLatency(p.last_latency_ms)}
                     </span>
+                    <Link
+                      href={`/projects/${p.id}`}
+                      className="btn-ghost inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium"
+                      style={{ color: "var(--accent-text)" }}
+                    >
+                      <span>Open View</span>
+                      <ArrowUpRight className="h-3 w-3" />
+                    </Link>
                   </div>
                 </div>
               ))}

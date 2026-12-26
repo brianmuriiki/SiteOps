@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowUpRight,
   BookOpen,
   ExternalLink,
   GitBranch,
@@ -356,13 +357,16 @@ export function ProjectsClient({ username }: { username: string }) {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <span
-                    className="font-mono text-[10px] tabular-nums"
-                    style={{ color: "var(--text-muted)" }}
+                <div className="flex items-center gap-1.5">
+                  <Link
+                    href={`/projects/${p.id}`}
+                    className="btn-ghost inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium"
+                    style={{ color: "var(--accent-text)" }}
+                    title="Open project details & analytics"
                   >
-                    {formatLatency(p.last_latency_ms)}
-                  </span>
+                    <span>Open View</span>
+                    <ArrowUpRight className="h-3 w-3" />
+                  </Link>
                   <button
                     type="button"
                     onClick={() => togglePin(p)}
@@ -461,25 +465,38 @@ export function ProjectsClient({ username }: { username: string }) {
                         : "—"}
                     </td>
                     <td className="py-2 pl-2 pr-3 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditing(p);
-                          setModalOpen(true);
-                        }}
-                        className="p-1 rounded hover:opacity-80 cursor-pointer"
-                        style={{ color: "var(--text-secondary)" }}
-                      >
-                        <Settings2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteProject(p)}
-                        className="p-1 rounded hover:opacity-80 cursor-pointer ml-1"
-                        style={{ color: "var(--down-text)" }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <Link
+                          href={`/projects/${p.id}`}
+                          className="btn-ghost inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium"
+                          style={{ color: "var(--accent-text)" }}
+                          title="Open project details & analytics"
+                        >
+                          <span>Open View</span>
+                          <ArrowUpRight className="h-3 w-3" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(p);
+                            setModalOpen(true);
+                          }}
+                          className="p-1 rounded hover:opacity-80 cursor-pointer"
+                          style={{ color: "var(--text-secondary)" }}
+                          title="Edit"
+                        >
+                          <Settings2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteProject(p)}
+                          className="p-1 rounded hover:opacity-80 cursor-pointer"
+                          style={{ color: "var(--down-text)" }}
+                          title="Delete"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
