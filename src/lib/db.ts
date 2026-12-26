@@ -4,7 +4,7 @@ import { createClient, type Client, type InValue } from "@libsql/client";
 import { isRemoteDatabase, resolveDatabaseConfig, resolveDbPath } from "./paths";
 import {
   DEFAULT_SETTINGS,
-  monthlyCostForRenewal,
+  monthlyCostsByCurrency,
   type AppSettings,
   type HealthCheck,
   type HealthCheckPoint,
@@ -453,7 +453,7 @@ export async function listProjectsWithMeta(): Promise<Project[]> {
          ORDER BY project_id ASC, checked_at ASC`
       ),
       dbAll(
-        "SELECT project_id, cost_amount, billing_cycle, status FROM renewals WHERE project_id IS NOT NULL"
+        "SELECT project_id, cost_amount, currency, billing_cycle, status FROM renewals WHERE project_id IS NOT NULL"
       ),
     ]);
 
@@ -484,22 +484,24 @@ export async function listProjectsWithMeta(): Promise<Project[]> {
     checksByProject.set(pid, list);
   }
 
-  const monthlyByProject = new Map<number, number>();
+  const renewalsByProject = new Map<number, Parameters<typeof monthlyCostsByCurrency>[0]>();
   for (const r of renewalRows) {
     const pid = Number(r.project_id);
-    const add = monthlyCostForRenewal(
-      Number(r.cost_amount ?? 0),
-      String(r.billing_cycle) as Renewal["billing_cycle"],
-      String(r.status) as Renewal["status"]
-    );
-    monthlyByProject.set(pid, (monthlyByProject.get(pid) ?? 0) + add);
+    const list = renewalsByProject.get(pid) ?? [];
+    list.push({
+      cost_amount: Number(r.cost_amount ?? 0),
+      billing_cycle: String(r.billing_cycle) as Renewal["billing_cycle"],
+      status: String(r.status) as Renewal["status"],
+      currency: String(r.currency || "USD"),
+    });
+    renewalsByProject.set(pid, list);
   }
 
   return projectRows.map((row) => {
     const p = mapProjectRow(row);
     p.links = linksByProject.get(p.id) ?? [];
     p.recent_checks = checksByProject.get(p.id) ?? [];
-    p.monthly_cost = Number((monthlyByProject.get(p.id) ?? 0).toFixed(2));
+    p.monthly_costs = monthlyCostsByCurrency(renewalsByProject.get(p.id) ?? []);
     return p;
   });
 }

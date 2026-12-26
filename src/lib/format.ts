@@ -1,4 +1,4 @@
-import type { BillingCycle, RenewalStatus } from "./types";
+import type { BillingCycle, CurrencyTotal, RenewalStatus } from "./types";
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -73,6 +73,19 @@ export function formatCurrency(amount: number, currency = "USD"): string {
   } catch {
     return `${currency} ${amount.toFixed(2)}`;
   }
+}
+
+/** "$30 + ¥15,000", with the preferred currency first. */
+export function formatCurrencyTotals(
+  totals: CurrencyTotal[],
+  preferred: string,
+  multiplier = 1
+): string {
+  if (totals.length === 0) return formatCurrency(0, preferred);
+  return [...totals]
+    .sort((a, b) => Number(b.currency === preferred) - Number(a.currency === preferred))
+    .map((t) => formatCurrency(t.monthly * multiplier, t.currency))
+    .join(" + ");
 }
 
 export function formatLatency(ms: number | null | undefined): string {

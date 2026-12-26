@@ -42,6 +42,10 @@ export function AiAssistantClient({ username }: { username: string }) {
   const [sending, setSending] = useState(false);
   const [includeContext, setIncludeContext] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Identifies the chat on screen. It changes on every switch, so a slow response can tell
+  // whether the chat it belongs to is still open.
+  const viewRef = useRef<{ id: number | null }>({ id: null });
+  const [pendingView, setPendingView] = useState<{ id: number | null } | null>(null);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -72,18 +76,29 @@ export function AiAssistantClient({ username }: { username: string }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
 
+  // A new chat has no id until its first reply, so once left it can't be told apart from
+  // another new chat: stop showing it as "Thinking".
+  const forgetUnsavedPendingChat = () =>
+    setPendingView((pending) => (pending?.id === null ? null : pending));
+
   const selectConversation = async (id: number) => {
+    const view = { id };
+    viewRef.current = view;
     setActiveId(id);
+    forgetUnsavedPendingChat();
     try {
       const res = await apiFetch(`/api/ai/conversations/${id}`, { cache: "no-store" });
       const json = (await res.json()) as { messages?: AiMessage[] };
-      setMessages(json.messages ?? []);
+      if (viewRef.current === view) setMessages(json.messages ?? []);
     } catch {
+      if (viewRef.current === view) setMessages([]);
       toast("Could not load chat history", "error");
     }
   };
 
   const handleNewChat = () => {
+    viewRef.current = { id: null };
+    forgetUnsavedPendingChat();
     setActiveId(null);
     setMessages([]);
     setInput("");
@@ -106,6 +121,8 @@ export function AiAssistantClient({ username }: { username: string }) {
     if (!content || sending) return;
     setInput("");
     setSending(true);
+    const view = viewRef.current;
+    setPendingView(view);
 
     const tempUser: AiMessage = {
       id: -Date.now(),
@@ -136,16 +153,25 @@ export function AiAssistantClient({ username }: { username: string }) {
       if (!res.ok || !json.assistant_message) {
         setMessages((prev) => prev.filter((m) => m.id !== tempUser.id));
         toast(json.error || "AI request failed", "error");
-        setInput(content);
+        setInput((current) => current || content);
         return;
       }
 
-      setMessages((prev) => [
-        ...prev.filter((m) => m.id !== tempUser.id),
-        json.user_message!,
-        json.assistant_message!,
-      ]);
-      setActiveId(json.conversation_id ?? activeId);
+      const replyId = json.conversation_id ?? view.id;
+      if (viewRef.current === view) {
+        view.id = replyId;
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== tempUser.id),
+          json.user_message!,
+          json.assistant_message!,
+        ]);
+        setActiveId(replyId);
+      } else if (replyId !== null && viewRef.current.id === replyId) {
+        // Left this chat and came back while waiting: show it with the saved reply
+        await selectConversation(replyId);
+      } else {
+        toast("The AI reply is ready in your other chat", "info");
+      }
 
       // Refresh conversation list
       const convRes = await apiFetch("/api/ai/conversations", { cache: "no-store" });
@@ -154,9 +180,10 @@ export function AiAssistantClient({ username }: { username: string }) {
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== tempUser.id));
       toast("Network error communicating with AI assistant", "error");
-      setInput(content);
+      setInput((current) => current || content);
     } finally {
       setSending(false);
+      setPendingView(null);
     }
   };
 
@@ -416,7 +443,7 @@ export function AiAssistantClient({ username }: { username: string }) {
               ))
             )}
 
-            {sending && (
+            {sending && pendingView?.id === activeId && (
               <div className="flex gap-2.5 items-center text-xs" style={{ color: "var(--text-muted)" }}>
                 <div
                   className="h-6 w-6 rounded-md flex items-center justify-center"

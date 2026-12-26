@@ -25,7 +25,7 @@ import {
   StatusPill,
   TypeBadge,
 } from "./StatusBadge";
-import { LatencyAreaChart } from "./LatencyChart";
+import { LatencyAreaChart, type LatencyPoint } from "./LatencyChart";
 import { ProjectModal } from "./ProjectModal";
 import { RenewalModal } from "./RenewalModal";
 import { useToast } from "./Toast";
@@ -33,13 +33,14 @@ import { apiFetch } from "@/lib/api-client";
 import {
   billingCycleLabel,
   formatCurrency,
+  formatCurrencyTotals,
   formatLatency,
   formatRelativeTime,
   formatShortDate,
 } from "@/lib/format";
 import {
   daysUntilDate,
-  monthlyCostForRenewal,
+  monthlyCostsByCurrency,
   type AppSettings,
   type HealthCheck,
   type Project,
@@ -49,6 +50,7 @@ import {
 interface DetailResponse {
   project: Project;
   checks: HealthCheck[];
+  latencyHistory: LatencyPoint[];
   renewals: Renewal[];
 }
 
@@ -148,10 +150,7 @@ export function ProjectDetailClient({
   };
 
   const p = data?.project;
-  const monthlyTotal = (data?.renewals ?? []).reduce(
-    (sum, r) => sum + monthlyCostForRenewal(r.cost_amount, r.billing_cycle, r.status),
-    0
-  );
+  const monthlyCosts = monthlyCostsByCurrency(data?.renewals ?? []);
 
   return (
     <AppShell
@@ -286,8 +285,8 @@ export function ProjectDetailClient({
                   Monthly Cost
                 </div>
                 <div className="text-sm font-semibold">
-                  {monthlyTotal > 0
-                    ? formatCurrency(monthlyTotal, settings?.currency || "USD")
+                  {monthlyCosts.length > 0
+                    ? formatCurrencyTotals(monthlyCosts, settings?.currency || "USD")
                     : "—"}
                 </div>
               </div>
@@ -335,7 +334,7 @@ export function ProjectDetailClient({
                 </div>
               </div>
               <div className="p-3">
-                <LatencyAreaChart checks={data?.checks ?? []} height={225} />
+                <LatencyAreaChart points={data?.latencyHistory ?? []} height={225} />
               </div>
             </section>
 

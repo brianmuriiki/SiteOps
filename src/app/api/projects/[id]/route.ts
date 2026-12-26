@@ -42,13 +42,24 @@ export async function GET(
   const hours = range === "24h" ? 24 : range === "30d" ? 24 * 30 : 24 * 7;
   const sinceIso = new Date(Date.now() - hours * 3_600_000).toISOString();
 
-  const [checkRows, renewalRows] = await Promise.all([
+  // Average the whole period down to about 200 points, however often checks ran
+  const bucketSeconds = (hours * 3600) / 200;
+
+  const [checkRows, historyRows, renewalRows] = await Promise.all([
     dbAll(
       `SELECT * FROM health_checks
        WHERE project_id = ? AND checked_at >= ?
        ORDER BY checked_at DESC
-       LIMIT 200`,
+       LIMIT 25`,
       [id, sinceIso]
+    ),
+    dbAll(
+      `SELECT MAX(checked_at) as checked_at, ROUND(AVG(latency_ms)) as latency_ms
+       FROM health_checks
+       WHERE project_id = ? AND checked_at >= ? AND latency_ms IS NOT NULL
+       GROUP BY CAST(strftime('%s', checked_at) AS INTEGER) / CAST(? AS INTEGER)
+       ORDER BY checked_at ASC`,
+      [id, sinceIso, bucketSeconds]
     ),
     dbAll(
       `SELECT r.*, p.name as project_name
@@ -63,6 +74,10 @@ export async function GET(
   return NextResponse.json({
     project,
     checks: checkRows.map(mapCheckRow),
+    latencyHistory: historyRows.map((row) => ({
+      checked_at: String(row.checked_at),
+      latency_ms: Number(row.latency_ms),
+    })),
     renewals: renewalRows.map(mapRenewalRow),
   });
 }

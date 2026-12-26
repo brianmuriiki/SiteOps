@@ -36,6 +36,7 @@ import { apiFetch } from "@/lib/api-client";
 import {
   billingCycleLabel,
   formatCurrency,
+  formatCurrencyTotals,
   formatLatency,
   formatRelativeTime,
   formatShortDate,
@@ -44,6 +45,7 @@ import {
 import {
   daysUntilDate,
   type AppSettings,
+  type CurrencyTotal,
   type Project,
   type Renewal,
 } from "@/lib/types";
@@ -58,14 +60,14 @@ interface SummaryPayload {
     unknownCount: number;
     avgLatencyMs: number | null;
     sslExpiringCount: number;
-    monthlyCost: number;
-    annualCost: number;
+    monthlyCosts: CurrencyTotal[];
     renewalsDueSoonCount: number;
     currency: string;
   };
   settings: AppSettings;
   projects: Project[];
   renewals: Renewal[];
+  chartCurrency: string;
   costByCategory: Array<{ category: string; monthly: number }>;
   costByProvider: Array<{ provider: string; monthly: number }>;
 }
@@ -313,8 +315,8 @@ export function OverviewClient({ username }: { username: string }) {
         />
         <KpiCard
           label="Monthly Cost"
-          value={kpis ? formatCurrency(kpis.monthlyCost, currency) : "—"}
-          sub={kpis ? `${formatCurrency(kpis.annualCost, currency)} / yr est.` : "—"}
+          value={kpis ? formatCurrencyTotals(kpis.monthlyCosts, currency) : "—"}
+          sub={kpis ? `${formatCurrencyTotals(kpis.monthlyCosts, currency, 12)} / yr est.` : "—"}
           icon={<CreditCard className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />}
         />
       </div>
@@ -567,8 +569,8 @@ export function OverviewClient({ username }: { username: string }) {
                       className="py-2 px-2 text-right font-mono text-[11px] tabular-nums hidden xl:table-cell whitespace-nowrap"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      {p.monthly_cost && p.monthly_cost > 0
-                        ? formatCurrency(p.monthly_cost, currency)
+                      {p.monthly_costs?.length
+                        ? formatCurrencyTotals(p.monthly_costs, currency)
                         : "—"}
                     </td>
                     <td
@@ -769,15 +771,20 @@ export function OverviewClient({ username }: { username: string }) {
             </div>
           </div>
           <div className="p-3">
-            <CostChart data={costData} currency={currency} height={205} />
+            <CostChart data={costData} currency={data?.chartCurrency ?? currency} height={205} />
+            {(kpis?.monthlyCosts.length ?? 0) > 1 && (
+              <p className="text-[10px] mt-1" style={{ color: "var(--text-muted)" }}>
+                Chart shows {data?.chartCurrency} costs only
+              </p>
+            )}
             <div
               className="flex items-center justify-between pt-2.5 mt-2 border-t text-[11px] font-mono tabular-nums"
               style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
             >
               <span>Normalized active recurring</span>
               <span>
-                {formatCurrency(kpis?.monthlyCost ?? 0, currency)}/mo ·{" "}
-                {formatCurrency(kpis?.annualCost ?? 0, currency)}/yr
+                {formatCurrencyTotals(kpis?.monthlyCosts ?? [], currency)}/mo ·{" "}
+                {formatCurrencyTotals(kpis?.monthlyCosts ?? [], currency, 12)}/yr
               </span>
             </div>
           </div>

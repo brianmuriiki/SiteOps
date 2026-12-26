@@ -13,29 +13,30 @@ import {
   CartesianGrid,
   Cell,
 } from "recharts";
-import type { HealthCheck } from "@/lib/types";
 import { formatLatency } from "@/lib/format";
 
+export interface LatencyPoint {
+  checked_at: string;
+  latency_ms: number;
+}
+
+/** Points must be in time order, oldest first. */
 export function LatencyAreaChart({
-  checks,
+  points,
   height = 220,
 }: {
-  checks: HealthCheck[];
+  points: LatencyPoint[];
   height?: number;
 }) {
-  const data = [...checks]
-    .reverse()
-    .filter((c) => c.latency_ms !== null)
-    .map((c) => ({
-      time: new Date(c.checked_at).toLocaleString("en-US", {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      latency: Math.round(c.latency_ms ?? 0),
-      status: c.status,
-    }));
+  const data = points.map((p) => ({
+    time: new Date(p.checked_at).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    latency: p.latency_ms,
+  }));
 
   if (data.length === 0) {
     return (

@@ -5,11 +5,12 @@ import {
   DEFAULT_AI_MAX_TOKENS,
   daysUntilDate,
   isSameAiTarget,
-  monthlyCostForRenewal,
+  monthlyCostsByCurrency,
   type AiConfigPublic,
   type AiConversation,
   type AiMessage,
   type AiProvider,
+  type CurrencyTotal,
 } from "./types";
 
 export interface StoredAiConfig {
@@ -216,16 +217,15 @@ export async function buildFleetContextSnapshot(): Promise<string> {
   ).length;
 
   const activeRenewals = renewals.filter((r) => r.status === "active");
-  const monthlyCost = activeRenewals.reduce(
-    (sum, r) => sum + monthlyCostForRenewal(r.cost_amount, r.billing_cycle, r.status),
-    0
-  );
+  const costText = (totals: CurrencyTotal[], multiplier = 1) =>
+    totals.map((t) => `${t.currency} ${(t.monthly * multiplier).toFixed(2)}`).join(" + ") || "0";
+  const monthlyCosts = monthlyCostsByCurrency(activeRenewals);
 
   const incidents = incidentRows.map(mapCheckRow);
 
   const lines: string[] = [
     `LIVE SITEOPS FLEET SNAPSHOT (as of ${new Date().toISOString()}):`,
-    `KPIs: ${projects.length} total projects (${activeProjects.length} active), ${up} UP, ${degraded} SLOW, ${down} DOWN, ${sslSoon} SSL expiring <= ${settings.ssl_warn_days}d. Est recurring cost: ${settings.currency} ${monthlyCost.toFixed(2)}/mo (${(monthlyCost * 12).toFixed(2)}/yr).`,
+    `KPIs: ${projects.length} total projects (${activeProjects.length} active), ${up} UP, ${degraded} SLOW, ${down} DOWN, ${sslSoon} SSL expiring <= ${settings.ssl_warn_days}d. Est recurring cost: ${costText(monthlyCosts)}/mo (${costText(monthlyCosts, 12)}/yr).`,
     "",
     "PROJECTS:",
   ];
@@ -235,7 +235,7 @@ export async function buildFleetContextSnapshot(): Promise<string> {
   } else {
     for (const p of projects.slice(0, 60)) {
       lines.push(
-        `- ${p.name} [${p.type}/${p.environment}] status=${p.last_status.toUpperCase()} http=${p.last_http_status ?? "—"} latency=${p.last_latency_ms ?? "—"}ms uptime24h=${p.uptime_24h ?? "—"}% sslDays=${p.ssl_days_left ?? "—"} provider=${p.provider ?? "—"} url=${p.primary_url ?? "—"} costMo=${p.monthly_cost ?? 0}${p.last_error ? ` error="${p.last_error}"` : ""}`
+        `- ${p.name} [${p.type}/${p.environment}] status=${p.last_status.toUpperCase()} http=${p.last_http_status ?? "—"} latency=${p.last_latency_ms ?? "—"}ms uptime24h=${p.uptime_24h ?? "—"}% sslDays=${p.ssl_days_left ?? "—"} provider=${p.provider ?? "—"} url=${p.primary_url ?? "—"} costMo=${costText(p.monthly_costs ?? [])}${p.last_error ? ` error="${p.last_error}"` : ""}`
       );
     }
   }

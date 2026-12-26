@@ -7,7 +7,12 @@ import {
   listRenewals,
   mapCheckRow,
 } from "@/lib/db";
-import { daysUntilDate, monthlyCostForRenewal } from "@/lib/types";
+import {
+  daysUntilDate,
+  monthlyCostForRenewal,
+  monthlyCostsByCurrency,
+  pickChartCurrency,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,16 +59,8 @@ export async function GET() {
   );
 
   const activeRenewals = renewals.filter((r) => r.status === "active");
-  const monthlyCost = Number(
-    activeRenewals
-      .reduce(
-        (sum, r) =>
-          sum + monthlyCostForRenewal(r.cost_amount, r.billing_cycle, r.status),
-        0
-      )
-      .toFixed(2)
-  );
-  const annualCost = Number((monthlyCost * 12).toFixed(2));
+  const monthlyCosts = monthlyCostsByCurrency(activeRenewals);
+  const chartCurrency = pickChartCurrency(monthlyCosts, settings.currency);
 
   const renewalsDueSoon = activeRenewals.filter((r) => {
     const days = daysUntilDate(r.next_renewal_date);
@@ -73,6 +70,7 @@ export async function GET() {
   const categoryMap = new Map<string, number>();
   const providerMap = new Map<string, number>();
   for (const r of activeRenewals) {
+    if (r.currency !== chartCurrency) continue;
     const monthly = monthlyCostForRenewal(r.cost_amount, r.billing_cycle, r.status);
     if (monthly <= 0) continue;
     categoryMap.set(r.category, (categoryMap.get(r.category) ?? 0) + monthly);
@@ -104,14 +102,14 @@ export async function GET() {
       unknownCount,
       avgLatencyMs,
       sslExpiringCount: sslExpiringSoon.length,
-      monthlyCost,
-      annualCost,
+      monthlyCosts,
       renewalsDueSoonCount: renewalsDueSoon.length,
       currency: settings.currency,
     },
     settings,
     projects,
     renewals,
+    chartCurrency,
     costByCategory,
     costByProvider,
     incidents: incidentRows.map(mapCheckRow),

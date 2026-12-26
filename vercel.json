@@ -13,6 +13,15 @@
     },
     "src/app/api/ai/test/route.ts": {
       "maxDuration": 25
+    },
+    "src/app/api/cron/checks/route.ts": {
+      "maxDuration": 60
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/checks",
+      "schedule": "0 6 * * *"
+    }
+  ]
 }

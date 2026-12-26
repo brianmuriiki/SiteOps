@@ -173,6 +173,38 @@ async function inspectSslCertificate(targetUrl: string, timeoutMs = 5000): Promi
   });
 }
 
+const FETCH_ERROR_MESSAGES: Record<string, string> = {
+  ECONNREFUSED: "Connection refused",
+  ECONNRESET: "Connection closed by the server",
+  UND_ERR_SOCKET: "Connection closed by the server",
+  EHOSTUNREACH: "Server unreachable",
+  ENETUNREACH: "Server unreachable",
+  ETIMEDOUT: "Connection timed out",
+  UND_ERR_CONNECT_TIMEOUT: "Connection timed out",
+  ENOTFOUND: "Domain name not found",
+  EAI_AGAIN: "DNS lookup failed",
+  CERT_HAS_EXPIRED: "SSL certificate has expired",
+  CERT_NOT_YET_VALID: "SSL certificate is not valid yet",
+  DEPTH_ZERO_SELF_SIGNED_CERT: "Untrusted or self-signed SSL certificate",
+  SELF_SIGNED_CERT_IN_CHAIN: "Untrusted or self-signed SSL certificate",
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: "SSL certificate chain is incomplete or untrusted",
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: "SSL certificate chain is incomplete or untrusted",
+  ERR_TLS_CERT_ALTNAME_INVALID: "SSL certificate is for a different domain",
+};
+
+/** fetch() only says "fetch failed"; the actual reason is in the error's cause. */
+function describeFetchError(err: unknown): string {
+  if (!(err instanceof Error)) return "Request failed";
+  const cause = err.cause as { code?: unknown; message?: unknown } | undefined;
+  const code = typeof cause?.code === "string" ? cause.code : "";
+  return (
+    FETCH_ERROR_MESSAGES[code] ||
+    (typeof cause?.message === "string" && cause.message) ||
+    code ||
+    err.message
+  );
+}
+
 function classifyHttpResult(
   httpStatus: number,
   latencyMs: number,
@@ -284,19 +316,21 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
 
   try {
     let outcome = await attempt("HEAD");
-    if (outcome.status === 405 || outcome.status === 403 || outcome.status === 501) {
+    // Some sites answer HEAD with an error although the page itself loads
+    const headLooksWrong =
+      project.expected_status !== null
+        ? outcome.status !== project.expected_status
+        : outcome.status >= 400;
+    if (headLooksWrong) {
       outcome = await attempt("GET");
     }
     httpStatus = outcome.status;
     latencyMs = outcome.latency;
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.name === "AbortError"
-          ? `Timeout after ${timeoutMs}ms`
-          : err.message
-        : "Request failed";
-    fetchError = message;
+    fetchError =
+      err instanceof Error && err.name === "AbortError"
+        ? `Timeout after ${timeoutMs}ms`
+        : describeFetchError(err);
   }
 
   const sslInfo =
@@ -355,6 +389,17 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
       ? 0
       : 100;
 
+  // Keep the last known certificate if it couldn't be read this time, but not once the
+  // project no longer uses HTTPS.
+  if (parsed.protocol !== "https:") {
+    await dbRun(
+      `UPDATE projects
+       SET ssl_issuer = NULL, ssl_valid_to = NULL, ssl_days_left = NULL, ssl_checked_at = NULL
+       WHERE id = ?`,
+      [project.id]
+    );
+  }
+
   await dbRun(
     `UPDATE projects
      SET last_status = ?,
@@ -407,8 +452,19 @@ export async function runProjectCheck(projectOrId: Project | number): Promise<Ch
 }
 
 export async function runAllProjectChecks(
-  projectIds?: number[]
-): Promise<{ checked: number; results: CheckResult[]; errors: Array<{ project_id: number; error: string }> }> {
+  projectIds?: number[],
+  options: {
+    /** Only check projects last checked at or before this ISO time (or never) */
+    dueBefore?: string;
+    /** Don't start new checks after this time (ms since epoch) */
+    startUntil?: number;
+  } = {}
+): Promise<{
+  checked: number;
+  remaining: number;
+  results: CheckResult[];
+  errors: Array<{ project_id: number; error: string }>;
+}> {
   let rows: Array<Record<string, unknown>>;
   if (projectIds && projectIds.length > 0) {
     const placeholders = projectIds.map(() => "?").join(",");
@@ -421,7 +477,10 @@ export async function runAllProjectChecks(
       `SELECT * FROM projects
        WHERE check_enabled = 1
          AND status_manual != 'archived'
-         AND (health_url IS NOT NULL OR primary_url IS NOT NULL)`
+         AND (health_url IS NOT NULL OR primary_url IS NOT NULL)
+         AND (? IS NULL OR last_checked_at IS NULL OR last_checked_at <= ?)
+       ORDER BY last_checked_at ASC`,
+      [options.dueBefore ?? null, options.dueBefore ?? null]
     );
   }
 
@@ -429,11 +488,12 @@ export async function runAllProjectChecks(
   const results: CheckResult[] = [];
   const errors: Array<{ project_id: number; error: string }> = [];
 
+  const startUntil = options.startUntil ?? Infinity;
   const concurrency = 5;
   let index = 0;
 
   const worker = async () => {
-    while (index < projects.length) {
+    while (index < projects.length && Date.now() < startUntil) {
       const current = projects[index];
       index += 1;
       try {
@@ -452,5 +512,10 @@ export async function runAllProjectChecks(
     Array.from({ length: Math.min(concurrency, projects.length) }, () => worker())
   );
 
-  return { checked: results.length, results, errors };
+  return {
+    checked: results.length,
+    remaining: projects.length - index,
+    results,
+    errors,
+  };
 }
