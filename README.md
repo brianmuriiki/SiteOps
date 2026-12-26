@@ -6,6 +6,7 @@ A compact, high-density monitoring dashboard built with **Next.js 16 (App Router
 
 - **Project Directory & Quick Links**: Track websites, web apps, APIs, mobile apps, and internal tools with primary URLs, health check endpoints, repositories, admin panels, docs, custom links, tags, providers, tech stacks, and operational notes.
 - **Live Uptime & SSL Health Checks**: One-click single or fleet-wide HTTP/HTTPS pings with latency measurement, expected status validation, 24-check inline uptime strips, latency trend charts, incident logs, and TLS/SSL certificate issuer, trust, & expiry inspection.
+- **Email Alerts**: One email when a site goes down and one when it recovers, plus a warning before SSL certificates and renewals expire.
 - **Hosting, Billing & Renewal Tracker**: Track domains, servers, databases, email, SSL certs, storage, and SaaS subscriptions with normalized monthly/annual cost rollups, category/provider breakdown charts, urgency alerts, auto-renew status, and formula-safe CSV export.
 - **AI Assistant (BYO API Keys)**: Built-in `/assistant` chat page and global topbar `AI` quick drawer supporting **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, and **custom OpenAI-compatible** endpoints (OpenRouter, Groq, DeepSeek, Ollama, etc.). Injects optional live fleet context (uptime, SSL expiry, renewals, incidents) and persists conversations in SQLite. API keys are encrypted at rest using **AES-256-GCM** and masked in API responses.
 - **Security Hardening**:
@@ -59,6 +60,18 @@ Vercel has no background process, so health checks run when `/api/cron/checks` i
 2. Turn on **Settings → Background Auto-Checks**.
 
 `vercel.json` calls it once a day, the most Vercel's Hobby plan allows. To check more often, either change the `schedule` there (Pro plan), or have any scheduling service send a `GET` request to `https://<your-app>/api/cron/checks` with the header `Authorization: Bearer <CRON_SECRET>`. Each call only checks sites that are due according to the interval in Settings.
+
+## Email Alerts
+
+Alerts are sent through [Resend](https://resend.com), whose free plan covers 100 emails a day:
+
+1. Sign up at Resend **with the address that should receive the alerts**. Without a verified domain, Resend only delivers to that address.
+2. Create an API key, set it as `RESEND_API_KEY`, and restart or redeploy.
+3. In **Settings**, enter the same address as **Alert Email**, click **Send Test**, and save.
+
+Alerts go out after health checks run, so turn on **Background Auto-Checks** too. Everything new in a run is combined into one email. Projects set to maintenance or archived, or with checks turned off, don't send down or SSL alerts.
+
+To send to another address, verify a domain in Resend and set `ALERT_EMAIL_FROM`, for example `SiteOps <alerts@your-domain.com>`.
 
 ## Optional Environment Variables
 

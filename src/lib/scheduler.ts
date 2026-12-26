@@ -1,3 +1,4 @@
+import { sendPendingAlerts } from "./alerts";
 import { runAllProjectChecks } from "./checker";
 import { getSettings } from "./db";
 import { isServerlessEnvironment } from "./paths";
@@ -51,6 +52,7 @@ export async function syncScheduler(): Promise<void> {
     state.running = true;
     try {
       await runAllProjectChecks();
+      await sendPendingAlerts();
     } catch {
       // background error swallowed cleanly
     } finally {

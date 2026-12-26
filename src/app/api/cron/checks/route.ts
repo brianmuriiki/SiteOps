@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { sendPendingAlerts } from "@/lib/alerts";
 import { runAllProjectChecks } from "@/lib/checker";
 import { getSettings } from "@/lib/db";
 
@@ -45,10 +46,14 @@ export async function GET(request: Request) {
     startUntil: now + START_WINDOW_MS,
   });
 
+  const alerts = await sendPendingAlerts();
+
   return NextResponse.json({
     ok: true,
     checked: outcome.checked,
     failed: outcome.errors.length,
     remaining: outcome.remaining,
+    alertsSent: alerts.sent,
+    alertError: alerts.error,
   });
 }

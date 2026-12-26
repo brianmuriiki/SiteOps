@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAlertEmailReady } from "@/lib/alerts";
 import { requireApiAuth } from "@/lib/auth";
 import { getSettings, updateSettings } from "@/lib/db";
 import { syncScheduler } from "@/lib/scheduler";
@@ -11,7 +12,10 @@ export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
-  return NextResponse.json({ settings: await getSettings() });
+  return NextResponse.json({
+    settings: await getSettings(),
+    alertEmailReady: isAlertEmailReady(),
+  });
 }
 
 export async function PATCH(request: Request) {

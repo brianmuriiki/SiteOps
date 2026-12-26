@@ -125,6 +125,8 @@ export interface AppSettings {
   renewal_warn_days: number;
   theme_default: "dark" | "light";
   degraded_latency_ms: number;
+  /** Where alerts are emailed; empty turns them off */
+  alert_email: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -136,6 +138,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   renewal_warn_days: 30,
   theme_default: "dark",
   degraded_latency_ms: 1500,
+  alert_email: "",
 };
 
 export type AiProvider = "openai" | "anthropic" | "gemini" | "custom";

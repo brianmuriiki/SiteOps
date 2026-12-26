@@ -43,6 +43,10 @@ export async function POST(request: Request) {
     );
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Not a SiteOps backup file" }, { status: 400 });
+  }
+
   if (Array.isArray(body.projects) && body.projects.length > MAX_IMPORT_PROJECTS) {
     return NextResponse.json(
       { error: `Too many projects in backup (max ${MAX_IMPORT_PROJECTS})` },

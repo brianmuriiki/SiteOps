@@ -139,10 +139,20 @@ async function initSchema(client: Client): Promise<void> {
 
     CREATE INDEX IF NOT EXISTS idx_health_checks_project_time
       ON health_checks(project_id, checked_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_health_checks_incidents
+      ON health_checks(checked_at DESC) WHERE status IN ('down', 'degraded');
     CREATE INDEX IF NOT EXISTS idx_renewals_date
       ON renewals(next_renewal_date ASC);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires
       ON sessions(expires_at);
+
+    -- What has been emailed already. target_id is a project or, for 'renewal', a renewal.
+    CREATE TABLE IF NOT EXISTS sent_alerts (
+      kind TEXT NOT NULL,
+      target_id INTEGER NOT NULL,
+      value TEXT NOT NULL,
+      PRIMARY KEY (kind, target_id)
+    );
 
     CREATE TABLE IF NOT EXISTS ai_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -415,6 +425,7 @@ export async function getSettings(): Promise<AppSettings> {
       "degraded_latency_ms",
       DEFAULT_SETTINGS.degraded_latency_ms
     ),
+    alert_email: map.get("alert_email") ?? DEFAULT_SETTINGS.alert_email,
   };
 }
 
@@ -444,12 +455,17 @@ export async function listProjectsWithMeta(): Promise<Project[]> {
       dbAll("SELECT * FROM project_links ORDER BY sort_order ASC, id ASC"),
       dbAll(
         `SELECT project_id, checked_at, status, latency_ms, http_status
-         FROM (
-           SELECT project_id, checked_at, status, latency_ms, http_status,
-                  ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY checked_at DESC, id DESC) as rn
-           FROM health_checks
+         FROM health_checks
+         WHERE id IN (
+           SELECT recent.id
+           FROM projects p
+           JOIN health_checks recent ON recent.id IN (
+             SELECT id FROM health_checks
+             WHERE project_id = p.id
+             ORDER BY checked_at DESC
+             LIMIT 24
+           )
          )
-         WHERE rn <= 24
          ORDER BY project_id ASC, checked_at ASC`
       ),
       dbAll(

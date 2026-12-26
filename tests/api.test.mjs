@@ -292,6 +292,17 @@ describe("health check targets", () => {
   }
 });
 
+test("malformed input is refused", async () => {
+  for (const url of ["/api/import", "/api/demo"]) {
+    for (const body of [null, [], "text"]) {
+      assert.equal((await api("POST", url, body)).status, 400, `${url} ${JSON.stringify(body)}`);
+    }
+  }
+  const renewal = { title: "A", cost_amount: 1, next_renewal_date: "2030-01-10" };
+  assert.equal((await api("POST", "/api/renewals", { ...renewal, currency: "1$!" })).status, 400);
+  assert.equal((await api("PATCH", "/api/settings", { currency: "1$!" })).status, 400);
+});
+
 describe("backup restore", () => {
   const byName = (list, key, name) => list.filter((x) => x[key] === name);
   const restore = async () => {
