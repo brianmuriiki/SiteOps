@@ -44,6 +44,14 @@ export const projectLinkSchema = z.object({
   sort_order: z.number().int().min(0).default(0),
 });
 
+const currencyCode = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z]{3}$/, "Currency must be a 3-letter code such as USD")
+  .transform((v) => v.toUpperCase());
+
+const emailAddress = z.email("Enter a valid email address").max(254);
+
 // Keep create defaults separate from the base schemas so partial update
 // schemas never inject defaults for omitted fields (which would wipe data).
 const projectBaseSchema = z.object({
@@ -106,7 +114,7 @@ const renewalBaseSchema = z.object({
   provider: z.string().trim().max(80).optional().nullable(),
   account_label: z.string().trim().max(100).optional().nullable(),
   cost_amount: z.number().finite().min(0).max(1_000_000),
-  currency: z.string().trim().min(3).max(3).transform((v) => v.toUpperCase()),
+  currency: currencyCode,
   billing_cycle: z.enum(["monthly", "quarterly", "yearly", "one-time"]),
   next_renewal_date: dateOnlyString,
   auto_renew: z.boolean(),
@@ -129,12 +137,15 @@ export const settingsUpdateSchema = z.object({
   check_interval_minutes: z.number().int().min(1).max(1440).optional(),
   default_timeout_ms: z.number().int().min(1000).max(30000).optional(),
   auto_check_enabled: z.boolean().optional(),
-  currency: z.string().trim().min(3).max(3).transform((v) => v.toUpperCase()).optional(),
+  currency: currencyCode.optional(),
   ssl_warn_days: z.number().int().min(3).max(180).optional(),
   renewal_warn_days: z.number().int().min(3).max(180).optional(),
   theme_default: z.enum(["dark", "light"]).optional(),
   degraded_latency_ms: z.number().int().min(200).max(15000).optional(),
+  alert_email: z.union([z.literal(""), emailAddress]).optional(),
 });
+
+export const alertTestSchema = z.object({ email: emailAddress });
 
 export const setupSchema = z.object({
   username: z

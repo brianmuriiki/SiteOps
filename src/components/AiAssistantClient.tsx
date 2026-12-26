@@ -125,7 +125,7 @@ export function AiAssistantClient({ username }: { username: string }) {
     setPendingView(view);
 
     const tempUser: AiMessage = {
-      id: -Date.now(),
+      id: -1, // replaced by the saved message; only one is pending at a time
       conversation_id: activeId ?? 0,
       role: "user",
       content,

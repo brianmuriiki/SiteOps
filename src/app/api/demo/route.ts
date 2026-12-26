@@ -8,14 +8,14 @@ export async function POST(request: Request) {
   const auth = await requireApiAuth(request);
   if (auth.error) return auth.error;
 
-  let body: { action?: string } = {};
+  let body: { action?: string } | null;
   try {
-    body = (await request.json()) as { action?: string };
+    body = (await request.json()) as { action?: string } | null;
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
 
-  if (body.action === "clear") {
+  if (body?.action === "clear") {
     await clearAllData();
     return NextResponse.json({ ok: true });
   }

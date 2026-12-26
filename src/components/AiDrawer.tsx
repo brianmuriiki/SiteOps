@@ -55,7 +55,7 @@ export function AiDrawer({
     setInput("");
     setSending(true);
     const temp: AiMessage = {
-      id: -Date.now(),
+      id: -1, // replaced by the saved message; only one is pending at a time
       conversation_id: conversationId ?? 0,
       role: "user",
       content,

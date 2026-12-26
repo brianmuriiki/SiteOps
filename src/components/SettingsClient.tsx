@@ -22,6 +22,8 @@ export function SettingsClient({ username }: { username: string }) {
   const { theme, setTheme } = useTheme();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [alertEmailReady, setAlertEmailReady] = useState(true);
+  const [sendingTest, setSendingTest] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -32,8 +34,12 @@ export function SettingsClient({ username }: { username: string }) {
   const load = useCallback(async () => {
     try {
       const res = await apiFetch("/api/settings", { cache: "no-store" });
-      const json = (await res.json()) as { settings?: AppSettings };
+      const json = (await res.json()) as {
+        settings?: AppSettings;
+        alertEmailReady?: boolean;
+      };
       if (json.settings) setSettings(json.settings);
+      setAlertEmailReady(json.alertEmailReady ?? true);
     } catch {
       toast("Failed to load settings", "error");
     }
@@ -50,19 +56,37 @@ export function SettingsClient({ username }: { username: string }) {
       const res = await apiFetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        // The theme can also be changed in the sidebar, so save the one on screen
+        body: JSON.stringify({ ...settings, theme_default: theme }),
       });
       if (!res.ok) {
         const json = (await res.json()) as { error?: string };
         toast(json.error || "Could not save settings", "error");
         return;
       }
-      setTheme(settings.theme_default);
       toast("Settings saved", "success");
     } catch {
       toast("Network error saving settings", "error");
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleTestAlert = async () => {
+    setSendingTest(true);
+    try {
+      const res = await apiFetch("/api/alerts/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: settings.alert_email }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (res.ok) toast(`Test email sent to ${settings.alert_email}`, "success");
+      else toast(json.error || "Test email failed", "error");
+    } catch {
+      toast("Network error sending test email", "error");
+    } finally {
+      setSendingTest(false);
     }
   };
 
@@ -308,6 +332,42 @@ export function SettingsClient({ username }: { username: string }) {
               </label>
             </div>
 
+            <div>
+              <label
+                htmlFor="alert-email"
+                className="block text-[11px] font-medium mb-1"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Alert Email
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="alert-email"
+                  type="email"
+                  placeholder="Leave empty to turn alerts off"
+                  value={settings.alert_email}
+                  onChange={(e) => setSettings({ ...settings, alert_email: e.target.value })}
+                  className="input-field flex-1 min-w-0 rounded-md px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleTestAlert}
+                  disabled={sendingTest || !settings.alert_email || !alertEmailReady}
+                  className="btn-ghost shrink-0 rounded-md px-3 py-1.5 text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {sendingTest ? "Sending..." : "Send Test"}
+                </button>
+              </div>
+              <p
+                className="text-[11px] mt-1"
+                style={{ color: alertEmailReady ? "var(--text-muted)" : "var(--warn-text)" }}
+              >
+                {alertEmailReady
+                  ? "Emails you when a site goes down or comes back, and before SSL certificates and renewals expire."
+                  : "Set RESEND_API_KEY on the server to send emails (free, see README)."}
+              </p>
+            </div>
+
             <label className="block">
               <span className="block text-[11px] font-medium mb-1" style={{ color: "var(--text-secondary)" }}>
                 Interface Theme
@@ -315,9 +375,7 @@ export function SettingsClient({ username }: { username: string }) {
               <select
                 value={theme}
                 onChange={(e) => {
-                  const next = e.target.value === "light" ? "light" : "dark";
-                  setTheme(next);
-                  setSettings({ ...settings, theme_default: next });
+                  setTheme(e.target.value === "light" ? "light" : "dark");
                 }}
                 className="input-field w-full rounded-md px-2.5 py-1.5 text-xs"
               >
