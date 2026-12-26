@@ -5,7 +5,11 @@ import { LoginClient } from "@/components/LoginClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ expired?: string }>;
+}) {
   if (!(await hasAdminUser())) {
     redirect("/setup");
   }
@@ -13,5 +17,11 @@ export default async function LoginPage() {
   if (user) {
     redirect("/");
   }
-  return <LoginClient ephemeralWarning={isEphemeralStorage()} />;
+  const { expired } = await searchParams;
+  return (
+    <LoginClient
+      ephemeralWarning={isEphemeralStorage()}
+      sessionExpired={expired === "1"}
+    />
+  );
 }

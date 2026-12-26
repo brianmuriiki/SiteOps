@@ -147,12 +147,12 @@ async function initSchema(client: Client): Promise<void> {
     CREATE TABLE IF NOT EXISTS ai_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       provider TEXT NOT NULL DEFAULT 'openai',
-      model TEXT NOT NULL DEFAULT 'gpt-4o-mini',
+      model TEXT NOT NULL DEFAULT 'gpt-6-luna',
       base_url TEXT,
       api_key_encrypted TEXT,
       system_prompt TEXT,
       temperature REAL NOT NULL DEFAULT 0.4,
-      max_tokens INTEGER NOT NULL DEFAULT 1500,
+      max_tokens INTEGER NOT NULL DEFAULT 8192,
       include_fleet_context INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL
     );

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth";
 import { callAiProvider, getStoredAiConfig } from "@/lib/ai";
+import { isSameAiTarget } from "@/lib/types";
 import { aiTestSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -32,9 +33,10 @@ export async function POST(request: Request) {
   const hasNewKey = Boolean(input.api_key && input.api_key.trim().length > 0);
 
   // Never send the stored API key to a different provider or base URL
-  const targetChanged =
-    nextProvider !== saved.provider ||
-    (nextBaseUrl ?? null) !== (saved.base_url ?? null);
+  const targetChanged = !isSameAiTarget(
+    { provider: nextProvider, base_url: nextBaseUrl },
+    saved
+  );
 
   if (targetChanged && !hasNewKey) {
     const isLocalCustom =
@@ -74,7 +76,7 @@ export async function POST(request: Request) {
       systemPromptOverride: "You are a connectivity test endpoint.",
       includeFleetContext: false,
       timeoutMs: 15_000,
-      maxTokensOverride: 64,
+      maxTokensOverride: 2048, // leaves room for reasoning models to think first
     });
     return NextResponse.json({
       ok: true,

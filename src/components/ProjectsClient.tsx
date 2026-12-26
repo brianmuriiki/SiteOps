@@ -20,6 +20,7 @@ import { AppShell } from "./AppShell";
 import { EnvBadge, SslBadge, StatusPill, TypeBadge } from "./StatusBadge";
 import { ProjectModal } from "./ProjectModal";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import { formatCurrency, formatLatency, formatUrlHost } from "@/lib/format";
 import type { AppSettings, Project } from "@/lib/types";
 
@@ -40,8 +41,8 @@ export function ProjectsClient({ username }: { username: string }) {
   const load = useCallback(async () => {
     try {
       const [projRes, setRes] = await Promise.all([
-        fetch("/api/projects", { cache: "no-store" }),
-        fetch("/api/settings", { cache: "no-store" }),
+        apiFetch("/api/projects", { cache: "no-store" }),
+        apiFetch("/api/settings", { cache: "no-store" }),
       ]);
       const projJson = (await projRes.json()) as { projects?: Project[] };
       const setJson = (await setRes.json()) as { settings?: AppSettings };
@@ -77,7 +78,7 @@ export function ProjectsClient({ username }: { username: string }) {
   const runCheck = async (ids?: number[]) => {
     setCheckingAll(true);
     try {
-      const res = await fetch("/api/checks/run-all", {
+      const res = await apiFetch("/api/checks/run-all", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(ids ? { projectIds: ids } : {}),
@@ -94,7 +95,7 @@ export function ProjectsClient({ username }: { username: string }) {
   };
 
   const togglePin = async (p: Project) => {
-    const res = await fetch(`/api/projects/${p.id}`, {
+    const res = await apiFetch(`/api/projects/${p.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ is_pinned: !p.is_pinned }),
@@ -107,7 +108,7 @@ export function ProjectsClient({ username }: { username: string }) {
 
   const deleteProject = async (p: Project) => {
     if (!confirm(`Delete "${p.name}" and its check history?`)) return;
-    const res = await fetch(`/api/projects/${p.id}`, { method: "DELETE" });
+    const res = await apiFetch(`/api/projects/${p.id}`, { method: "DELETE" });
     if (res.ok) {
       toast(`Deleted ${p.name}`, "success");
       setSelected((prev) => {

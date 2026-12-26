@@ -14,6 +14,11 @@ export const runtime = "nodejs";
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
+// The per-IP limits below rely on X-Forwarded-For, which clients can forge. This cap
+// ignores the IP, so rotating that header cannot buy unlimited password guesses.
+const GLOBAL_LOGIN_KEY = "login:global";
+const GLOBAL_LOGIN_MAX = 30;
+
 export async function POST(request: Request) {
   const csrfError = verifySameOrigin(request);
   if (csrfError) return csrfError;
@@ -58,6 +63,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const globalLimit = checkRateLimit(
+    GLOBAL_LOGIN_KEY,
+    GLOBAL_LOGIN_MAX,
+    LOGIN_WINDOW_MS
+  );
+  if (!globalLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many login attempts. Please wait and try again." },
+      { status: 429, headers: { "Retry-After": String(globalLimit.retryAfterSec) } }
+    );
+  }
+
   const user = await dbGet(
     "SELECT id, username, password_hash FROM admin_users WHERE LOWER(username) = LOWER(?)",
     [parsed.data.username]
@@ -76,6 +93,7 @@ export async function POST(request: Request) {
   const userId = Number(user.id);
   const username = String(user.username);
   clearRateLimit(acctKey);
+  clearRateLimit(GLOBAL_LOGIN_KEY);
   const { token, expiresAt } = await createSession(userId);
   const response = NextResponse.json({
     ok: true,

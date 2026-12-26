@@ -170,7 +170,10 @@ export async function requireApiAuth(
   if (!user) {
     return {
       user: null,
-      error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+      error: NextResponse.json(
+        { error: "Your session has expired. Sign in again in another tab, then retry." },
+        { status: 401 }
+      ),
     };
   }
   return { user, error: null };

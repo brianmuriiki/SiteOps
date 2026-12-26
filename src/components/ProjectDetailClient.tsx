@@ -29,6 +29,7 @@ import { LatencyAreaChart } from "./LatencyChart";
 import { ProjectModal } from "./ProjectModal";
 import { RenewalModal } from "./RenewalModal";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import {
   billingCycleLabel,
   formatCurrency,
@@ -73,9 +74,9 @@ export function ProjectDetailClient({
   const load = useCallback(async () => {
     try {
       const [detailRes, listRes, setRes] = await Promise.all([
-        fetch(`/api/projects/${projectId}?range=${range}`, { cache: "no-store" }),
-        fetch("/api/projects", { cache: "no-store" }),
-        fetch("/api/settings", { cache: "no-store" }),
+        apiFetch(`/api/projects/${projectId}?range=${range}`, { cache: "no-store" }),
+        apiFetch("/api/projects", { cache: "no-store" }),
+        apiFetch("/api/settings", { cache: "no-store" }),
       ]);
       if (detailRes.status === 404) {
         toast("Project not found", "error");
@@ -102,7 +103,7 @@ export function ProjectDetailClient({
   const handleCheck = async () => {
     setChecking(true);
     try {
-      const res = await fetch(`/api/projects/${projectId}/check`, {
+      const res = await apiFetch(`/api/projects/${projectId}/check`, {
         method: "POST",
       });
       const json = (await res.json()) as {
@@ -130,7 +131,7 @@ export function ProjectDetailClient({
   const handleDeleteProject = async () => {
     if (!data) return;
     if (!confirm(`Delete "${data.project.name}" and all check history?`)) return;
-    const res = await fetch(`/api/projects/${projectId}`, { method: "DELETE" });
+    const res = await apiFetch(`/api/projects/${projectId}`, { method: "DELETE" });
     if (res.ok) {
       toast("Project deleted", "success");
       router.push("/projects");
@@ -139,7 +140,7 @@ export function ProjectDetailClient({
 
   const handleDeleteRenewal = async (r: Renewal) => {
     if (!confirm(`Delete renewal "${r.title}"?`)) return;
-    const res = await fetch(`/api/renewals/${r.id}`, { method: "DELETE" });
+    const res = await apiFetch(`/api/renewals/${r.id}`, { method: "DELETE" });
     if (res.ok) {
       toast("Renewal removed", "success");
       load();

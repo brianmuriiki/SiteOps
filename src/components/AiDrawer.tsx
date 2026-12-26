@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bot, Maximize2, Send, Settings, Sparkles, X } from "lucide-react";
 import { AiMessageBody } from "./AiMessageBody";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import type { AiConfigPublic, AiMessage } from "@/lib/types";
 
 export function AiDrawer({
@@ -24,7 +25,7 @@ export function AiDrawer({
 
   useEffect(() => {
     if (!open) return;
-    fetch("/api/ai/config", { cache: "no-store" })
+    apiFetch("/api/ai/config", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { config?: AiConfigPublic }) => {
         if (d.config) setConfig(d.config);

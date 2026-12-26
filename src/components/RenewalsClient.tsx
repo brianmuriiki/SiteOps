@@ -15,6 +15,7 @@ import { RenewalUrgencyBadge } from "./StatusBadge";
 import { CostChart } from "./CostChart";
 import { RenewalModal } from "./RenewalModal";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import {
   billingCycleLabel,
   formatCurrency,
@@ -44,7 +45,7 @@ export function RenewalsClient({ username }: { username: string }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/monitoring/summary", { cache: "no-store" });
+      const res = await apiFetch("/api/monitoring/summary", { cache: "no-store" });
       const json = (await res.json()) as {
         renewals: Renewal[];
         projects: Project[];
@@ -108,7 +109,7 @@ export function RenewalsClient({ username }: { username: string }) {
 
   const handleDelete = async (r: Renewal) => {
     if (!confirm(`Delete "${r.title}"?`)) return;
-    const res = await fetch(`/api/renewals/${r.id}`, { method: "DELETE" });
+    const res = await apiFetch(`/api/renewals/${r.id}`, { method: "DELETE" });
     if (res.ok) {
       toast("Renewal deleted", "success");
       load();

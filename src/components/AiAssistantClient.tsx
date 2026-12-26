@@ -14,6 +14,7 @@ import {
 import { AppShell } from "./AppShell";
 import { AiMessageBody } from "./AiMessageBody";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/format";
 import {
   AI_PROVIDER_PRESETS,
@@ -45,9 +46,9 @@ export function AiAssistantClient({ username }: { username: string }) {
   const loadBootstrap = useCallback(async () => {
     try {
       const [cfgRes, convRes, projRes] = await Promise.all([
-        fetch("/api/ai/config", { cache: "no-store" }),
-        fetch("/api/ai/conversations", { cache: "no-store" }),
-        fetch("/api/projects", { cache: "no-store" }),
+        apiFetch("/api/ai/config", { cache: "no-store" }),
+        apiFetch("/api/ai/conversations", { cache: "no-store" }),
+        apiFetch("/api/projects", { cache: "no-store" }),
       ]);
       const cfgJson = (await cfgRes.json()) as { config?: AiConfigPublic };
       const convJson = (await convRes.json()) as { conversations?: AiConversation[] };
@@ -74,7 +75,7 @@ export function AiAssistantClient({ username }: { username: string }) {
   const selectConversation = async (id: number) => {
     setActiveId(id);
     try {
-      const res = await fetch(`/api/ai/conversations/${id}`, { cache: "no-store" });
+      const res = await apiFetch(`/api/ai/conversations/${id}`, { cache: "no-store" });
       const json = (await res.json()) as { messages?: AiMessage[] };
       setMessages(json.messages ?? []);
     } catch {
@@ -91,7 +92,7 @@ export function AiAssistantClient({ username }: { username: string }) {
   const handleDeleteConversation = async (id: number, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!confirm("Delete this conversation?")) return;
-    const res = await fetch(`/api/ai/conversations/${id}`, { method: "DELETE" });
+    const res = await apiFetch(`/api/ai/conversations/${id}`, { method: "DELETE" });
     if (res.ok) {
       setConversations((prev) => prev.filter((c) => c.id !== id));
       if (activeId === id) {
@@ -147,7 +148,7 @@ export function AiAssistantClient({ username }: { username: string }) {
       setActiveId(json.conversation_id ?? activeId);
 
       // Refresh conversation list
-      const convRes = await fetch("/api/ai/conversations", { cache: "no-store" });
+      const convRes = await apiFetch("/api/ai/conversations", { cache: "no-store" });
       const convJson = (await convRes.json()) as { conversations?: AiConversation[] };
       setConversations(convJson.conversations ?? []);
     } catch {

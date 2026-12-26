@@ -8,6 +8,7 @@ import { SslBadge, StatusPill } from "./StatusBadge";
 import { UptimeStrip } from "./UptimeStrip";
 import { LatencyComparisonChart } from "./LatencyChart";
 import { useToast } from "./Toast";
+import { apiFetch } from "@/lib/api-client";
 import {
   formatLatency,
   formatRelativeTime,
@@ -39,7 +40,7 @@ export function MonitoringClient({ username }: { username: string }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/monitoring/summary", { cache: "no-store" });
+      const res = await apiFetch("/api/monitoring/summary", { cache: "no-store" });
       if (!res.ok) throw new Error();
       setData((await res.json()) as MonitoringSummary);
     } catch {
@@ -62,7 +63,7 @@ export function MonitoringClient({ username }: { username: string }) {
   const handleCheckAll = async () => {
     setCheckingAll(true);
     try {
-      const res = await fetch("/api/checks/run-all", { method: "POST" });
+      const res = await apiFetch("/api/checks/run-all", { method: "POST" });
       const json = (await res.json()) as { checked: number };
       toast(`Checked ${json.checked} endpoint${json.checked === 1 ? "" : "s"}`, "success");
       await load();
